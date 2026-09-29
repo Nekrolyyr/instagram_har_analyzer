@@ -4,6 +4,8 @@
 DROP VIEW IF EXISTS v_profile;
 DROP VIEW IF EXISTS v_media;
 DROP VIEW IF EXISTS v_coverage;
+DROP VIEW IF EXISTS v_events;
+DROP TABLE IF EXISTS mentions;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS username_history;
 DROP TABLE IF EXISTS media;
@@ -57,6 +59,9 @@ CREATE TABLE media (
     media_type      INTEGER,
     taken_at        INTEGER,             -- unix seconds
     caption         TEXT,
+    caption_created_at INTEGER,          -- unix seconds; = time of the LAST EDIT if caption_is_edited = 1,
+                                         -- else when the caption was written (~ taken_at)
+    caption_is_edited  INTEGER,
     like_count      INTEGER,
     comment_count   INTEGER,
     repost_count    INTEGER,
@@ -81,6 +86,7 @@ CREATE TABLE comments (
     created_at          INTEGER,
     like_count          INTEGER,
     child_comment_count INTEGER,
+    is_edited           INTEGER,
     first_seen          TEXT,
     last_seen           TEXT,
     source_frame_id     TEXT
@@ -142,6 +148,21 @@ CREATE TABLE related_accounts (          -- Instagram "suggested / related" acco
     PRIMARY KEY (user_id, related_user_id)
 );
 
+-- @username mentions in comments and captions; created_at = time of the comment or the
+-- publish time of the media. Mentions in edited texts have no time (could stem from the edit).
+CREATE TABLE mentions (
+    source_type        TEXT NOT NULL,     -- comment | caption
+    source_pk          TEXT NOT NULL,     -- comment_pk or media_pk
+    media_pk           TEXT,
+    author_id          TEXT,              -- who wrote the mention
+    mentioned_username TEXT NOT NULL,     -- lower case
+    mentioned_user_id  TEXT,              -- NULL if the username is not in users
+    created_at         INTEGER,           -- unix seconds; NULL if the comment / caption was edited
+    time_source        TEXT,              -- comments.created_at | media.taken_at | NULL
+    PRIMARY KEY (source_type, source_pk, mentioned_username)
+);
+CREATE INDEX ix_mentions_user ON mentions(mentioned_user_id);
+
 -- ---------------------------------------------------------------- bookkeeping
 CREATE TABLE pending_username_likes (    -- top_likers only carry usernames
     media_pk        TEXT NOT NULL,
@@ -198,3 +219,49 @@ UNION ALL
 SELECT 'media', m.media_pk, m.code, 'comments', m.comment_count,
        (SELECT COUNT(*) FROM comments c WHERE c.media_pk = m.media_pk)
   FROM media m WHERE m.comment_count IS NOT NULL;
+
+-- One row per action with an exact time taken from Instagram's own data.
+-- Actions without a timestamp in the data (likes, follows, tags, reposts, coauthoring,
+-- mentions in edited texts) are deliberately not included.
+CREATE VIEW v_events AS
+SELECT CASE m.kind WHEN 'reel' THEN 'reel' WHEN 'story' THEN 'story' ELSE 'post' END AS event_type,
+       strftime('%Y-%m-%dT%H:%M:%SZ', m.taken_at, 'unixepoch') AS occurred_at,
+       m.taken_at            AS occurred_at_unix,
+       m.owner_id            AS actor_id,
+       NULL                  AS target_user_id,
+       m.media_pk            AS media_pk,
+       NULL                  AS comment_pk,
+       'media.taken_at'      AS source
+  FROM media m WHERE m.taken_at IS NOT NULL
+UNION ALL
+SELECT 'caption_edit',                                   -- time of the last caption edit
+       strftime('%Y-%m-%dT%H:%M:%SZ', m.caption_created_at, 'unixepoch'),
+       m.caption_created_at,
+       m.owner_id,
+       NULL,
+       m.media_pk,
+       NULL,
+       'media.caption_created_at'
+  FROM media m WHERE m.caption_is_edited = 1 AND m.caption_created_at IS NOT NULL
+UNION ALL
+SELECT CASE WHEN c.parent_comment_pk IS NULL THEN 'comment' ELSE 'reply' END,
+       strftime('%Y-%m-%dT%H:%M:%SZ', c.created_at, 'unixepoch'),
+       c.created_at,
+       c.user_id,
+       CASE WHEN c.parent_comment_pk IS NULL          -- comment -> media owner, reply -> parent author
+            THEN (SELECT m.owner_id FROM media m WHERE m.media_pk = c.media_pk)
+            ELSE (SELECT p.user_id FROM comments p WHERE p.comment_pk = c.parent_comment_pk) END,
+       c.media_pk,
+       c.comment_pk,
+       'comments.created_at'
+  FROM comments c WHERE c.created_at IS NOT NULL
+UNION ALL
+SELECT 'mention',
+       strftime('%Y-%m-%dT%H:%M:%SZ', x.created_at, 'unixepoch'),
+       x.created_at,
+       x.author_id,
+       x.mentioned_user_id,
+       x.media_pk,
+       CASE WHEN x.source_type = 'comment' THEN x.source_pk END,
+       'mentions.' || x.time_source
+  FROM mentions x WHERE x.created_at IS NOT NULL;

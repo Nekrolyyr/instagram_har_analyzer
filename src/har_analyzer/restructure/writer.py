@@ -1,8 +1,11 @@
 """Write nodes and edges into the dataset DB.
 
-For scalar attributes the non-null value of the newest capture wins (compared by
-``last_seen``, so processing order does not matter), while edges are unioned and keep
-first/last seen.
+``first_seen`` / ``last_seen`` are *observation* times: the earliest and latest capture in
+which a frame containing the row was seen (from ``frame_sightings``). They say when the
+pipeline saw something, not when the action happened.
+
+For scalar attributes the non-null value of the newest observation wins (compared by
+``last_seen``, so processing order does not matter), while edges are unioned.
 All edges involving the logged-in viewer are dropped (the spec excludes the current
 user's own interactions).
 """
@@ -16,10 +19,10 @@ USER_FIELDS = ("username", "full_name", "biography", "external_url", "is_verifie
                "account_type", "category", "follower_count", "following_count", "media_count",
                "fbid_v2")
 MEDIA_FIELDS = ("code", "owner_id", "kind", "product_type", "media_type", "taken_at", "caption",
-                "like_count", "comment_count", "repost_count", "view_count", "location_pk",
+                "caption_created_at", "caption_is_edited", "like_count", "comment_count", "repost_count", "view_count", "location_pk",
                 "location_name", "lat", "lng")
 COMMENT_FIELDS = ("media_pk", "user_id", "parent_comment_pk", "text", "created_at", "like_count",
-                  "child_comment_count")
+                  "child_comment_count", "is_edited")
 
 
 def _upsert_sql(table: str, key: str, fields: tuple[str, ...], extra_update: str = "") -> str:
@@ -45,10 +48,15 @@ _COMMENT_SQL = _upsert_sql("comments", "comment_pk", COMMENT_FIELDS)
 
 
 class DatasetWriter:
-    def __init__(self, conn: sqlite3.Connection, viewer_ids: set[str]):
+    def __init__(self, conn: sqlite3.Connection, viewer_ids: set[str],
+                 windows: dict[str, tuple[str, str]] | None = None):
         self.conn = conn
         self.viewers = {v for v in viewer_ids if v}
+        self.windows = windows or {}      # frame_id -> (first sighting, last sighting)
         self.stats: Counter = Counter()
+
+    def seen(self, frame: Frame) -> tuple[str, str]:
+        return self.windows.get(frame.frame_id, (frame.captured_at, frame.captured_at))
 
     def _is_viewer(self, *user_ids: str | None) -> bool:
         if any(u in self.viewers for u in user_ids if u):
@@ -65,12 +73,12 @@ class DatasetWriter:
         if user_id in self.viewers:
             return user_id
         self.conn.execute(_USER_SQL, (user_id, *(user.get(f) for f in USER_FIELDS),
-                                      frame.captured_at, frame.captured_at, frame.frame_id))
+                                      *self.seen(frame), frame.frame_id))
         if full_profile:
             self.conn.execute("UPDATE users SET profile_fetched = 1 WHERE user_id = ?", (user_id,))
         if user.get("username"):
             self.conn.execute("INSERT OR IGNORE INTO username_history VALUES (?,?,?)",
-                              (user_id, user["username"], frame.captured_at))
+                              (user_id, user["username"], self.seen(frame)[0]))
         self.stats["user_upserts"] += 1
         return user_id
 
@@ -79,7 +87,7 @@ class DatasetWriter:
             self.stats["skipped_viewer_media"] += 1
             return None
         self.conn.execute(_MEDIA_SQL, (media["media_pk"], *(media.get(f) for f in MEDIA_FIELDS),
-                                       frame.captured_at, frame.captured_at, frame.frame_id))
+                                       *self.seen(frame), frame.frame_id))
         self.stats["media_upserts"] += 1
         return media["media_pk"]
 
@@ -90,7 +98,7 @@ class DatasetWriter:
         self.user(comment["user"], frame)
         values = {**comment, "user_id": user_id}
         self.conn.execute(_COMMENT_SQL, (comment["comment_pk"], *(values.get(f) for f in COMMENT_FIELDS),
-                                         frame.captured_at, frame.captured_at, frame.frame_id))
+                                         *self.seen(frame), frame.frame_id))
         self.stats["comment_upserts"] += 1
 
     # ---------------------------------------------------------------- edges
@@ -100,8 +108,9 @@ class DatasetWriter:
         cols = keys + tuple(extra) + ("first_seen", "last_seen", "source_frame_id")
         self.conn.execute(
             f"INSERT INTO {table} ({','.join(cols)}) VALUES ({','.join('?' * len(cols))}) "
-            f"ON CONFLICT({','.join(keys)}) DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen)",
-            (*values, *extra.values(), frame.captured_at, frame.captured_at, frame.frame_id),
+            f"ON CONFLICT({','.join(keys)}) DO UPDATE SET first_seen = MIN(first_seen, excluded.first_seen), "
+            f"last_seen = MAX(last_seen, excluded.last_seen)",
+            (*values, *extra.values(), *self.seen(frame), frame.frame_id),
         )
         self.stats[f"{table}_edges"] += 1
 
@@ -116,7 +125,7 @@ class DatasetWriter:
 
     def like_by_username(self, media_pk: str, username: str, frame: Frame) -> None:
         self.conn.execute("INSERT OR IGNORE INTO pending_username_likes VALUES (?,?,?,?)",
-                          (media_pk, username, frame.captured_at, frame.frame_id))
+                          (media_pk, username, self.seen(frame)[0], frame.frame_id))
 
     def repost(self, media_pk: str, user_id: str, frame: Frame) -> None:
         if media_pk and user_id and not self._is_viewer(user_id):
@@ -133,7 +142,7 @@ class DatasetWriter:
     def related(self, user_id: str, related_id: str, frame: Frame) -> None:
         if user_id and related_id and not self._is_viewer(user_id, related_id):
             self.conn.execute("INSERT OR IGNORE INTO related_accounts VALUES (?,?,?)",
-                              (user_id, related_id, frame.captured_at))
+                              (user_id, related_id, self.seen(frame)[0]))
 
     def error(self, frame: Frame, rule_id: str, message: str) -> None:
         self.conn.execute("INSERT INTO extract_errors VALUES (?,?,?,?)",

@@ -120,6 +120,23 @@ The view normalises all times to ISO 8601 UTC (`datetime(x, 'unixepoch')` for un
 
 Steps 1–5 give exact times for posts, comments, replies and mentions, plus approximate times for tags, on the existing captures. Step 6 only pays off with **repeated captures of the same profiles and posts over time**. For capture sessions, revisit the same likers and follower dialogs periodically and scroll small lists to the end.
 
+## 4a. Implementation status (steps 1–5 done)
+
+Implemented as planned, with these changes decided while implementing:
+- **No time columns for unavailable actions.** `v_events` has no `earliest`/`latest`/`precision` columns and contains only actions with an exact time: `post`/`reel`/`story`, `caption_edit`, `comment`, `reply` and `mention`. Likes, follows, tags, reposts and coauthoring are left out. Their `first_seen`/`last_seen` remain observation times only.
+- **`caption.created_at` is the time of the last edit** when `caption_is_edited = 1`. In the captures, all 177 edited captions have a time later than `taken_at`, by up to about 5 years. Unedited captions are within seconds of `taken_at`, or up to about 18 hours earlier for reels (drafts). This adds the exact event `caption_edit`.
+- **Mentions** in unedited captions use `taken_at`, the time the mention became public. Mentions in edited captions or comments get `created_at = NULL`, because the mention may come from the edit.
+- Stage 1 also records the viewer's username (`viewers` table), so mentions of the logged-in user are excluded.
+- Files ingested with an older `INGEST_VERSION` are re-ingested automatically, with no `--force` needed.
+
+Results on the three captures:
+- 1,256 sightings for 814 frames.
+- 116 media and 138 follows now have `last_seen` later than `first_seen`.
+- 430 mentions, 246 of them resolved to a user id.
+- `v_events` holds 1,323 exact events: 476 posts, 361 reels, 177 caption edits, 100 comments, 9 replies and 200 mentions.
+
+Steps 6–7 (list snapshots and timeline export) are not implemented.
+
 ## 5. Limits to keep in mind
 
 - Like, follow and repost times can never be exact from the web client, only bounded.

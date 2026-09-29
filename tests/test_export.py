@@ -37,6 +37,7 @@ def test_pseudonymized_csv_has_no_ids_or_names(built):
     text = "".join(p.read_text(encoding="utf-8") for p in out.glob("*.csv"))
     assert OWNER not in text and "owner_account" not in text and "Full " not in text
     assert not (out / "v_profile.csv").exists()
+    assert (out / "v_events.csv").exists() and (out / "mentions.csv").exists()
     follows = read_csv(out / "follows.csv")
     users = {r["user_id"] for r in read_csv(out / "users.csv")}
     assert all(r["follower_id"] in users for r in follows)     # stable mapping within one export

@@ -111,6 +111,8 @@ def parse_media(obj: dict) -> dict | None:
         "media_type": media_type,
         "taken_at": _int(obj.get("taken_at")),
         "caption": caption.get("text"),
+        "caption_created_at": _int(caption.get("created_at_utc") or caption.get("created_at")),
+        "caption_is_edited": _bool(obj.get("caption_is_edited")),
         "like_count": _int(obj.get("like_count")),
         "comment_count": _int(obj.get("comment_count")),
         "repost_count": _int(obj.get("media_repost_count")),
@@ -138,6 +140,7 @@ def parse_comment(obj: dict, media_pk: str | None, parent_pk: str | None = None)
         "created_at": _int(obj.get("created_at")),
         "like_count": _int(obj.get("comment_like_count")),
         "child_comment_count": _int(obj.get("child_comment_count")),
+        "is_edited": _bool(obj.get("is_edited")),
     }
 
 

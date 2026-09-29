@@ -14,11 +14,14 @@ from ..config import Paths
 log = logging.getLogger(__name__)
 
 TABLES = ("users", "media", "comments", "follows", "likes", "reposts", "media_authors", "media_tags",
-          "related_accounts")
-VIEWS = ("v_profile", "v_media", "v_coverage")
+          "related_accounts", "mentions")
+VIEWS = ("v_profile", "v_media", "v_coverage", "v_events")
+# Views whose id lists are JSON arrays cannot be pseudonymized column-wise.
+JSON_VIEWS = frozenset({"v_profile", "v_media", "v_coverage"})
 
-ID_COLUMNS = frozenset({"user_id", "owner_id", "follower_id", "followee_id", "related_user_id", "fbid_v2"})
-NAME_COLUMNS = frozenset({"username", "owner_username", "label"})
+ID_COLUMNS = frozenset({"user_id", "owner_id", "follower_id", "followee_id", "related_user_id", "fbid_v2",
+                        "actor_id", "target_user_id", "author_id", "mentioned_user_id"})
+NAME_COLUMNS = frozenset({"username", "owner_username", "label", "mentioned_username"})
 DROPPED_WHEN_PSEUDONYMIZED = frozenset({"full_name", "biography", "external_url"})
 
 
@@ -50,8 +53,7 @@ class Pseudonymizer:
 def _rows(conn: sqlite3.Connection, table: str, pseudo: Pseudonymizer | None):
     cur = conn.execute(f"SELECT * FROM {table}")
     columns = [d[0] for d in cur.description]
-    if table.startswith("v_") and pseudo:
-        # JSON id arrays in views cannot be pseudonymized column-wise: export base tables instead.
+    if table in JSON_VIEWS and pseudo:
         return None, None
     rows = cur.fetchall()
     if pseudo:

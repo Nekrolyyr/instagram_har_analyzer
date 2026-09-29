@@ -71,16 +71,42 @@ extractor still produces data.
 | `reposts` | Who reposted what, from a profile's Reposts tab. In the captures so far Instagram returned no visible reposts, so the table is empty. |
 | `media_authors` | Owner and coauthors of each media. |
 | `media_tags` | Users tagged in a media. |
-| `related_accounts` | Accounts Instagram suggests as related to a profile. |
+| `related_accounts` | Accounts Instagram suggests as related to a profile. The rule is currently switched to drop, so the table is empty. |
+| `mentions` | `@username` mentions in comments and captions, with author, mentioned user (if known) and time. |
 | `unresolved_usernames`, `extract_errors`, `build_info` | Bookkeeping. |
 
 Views:
 - `v_profile`: one row per user with JSON arrays `follower_ids`, `follows_ids`, `repost_media_ids` and `media_ids`.
 - `v_media`: one row per media with `author_ids`, `like_user_ids`, `comments`, `comment_user_ids` and `repost_user_ids`.
 - `v_coverage`: how many followers, following, likes or comments were collected compared with the count Instagram reports.
+- `v_events`: one row per action **with an exact time from Instagram's data** (see below).
 
 The lists are only as complete as what was scrolled through in the browser. Check `v_coverage`
 before interpreting absolute numbers.
+
+### Times
+
+There are two kinds of time in the dataset. Don't mix them up:
+
+| Kind | Columns | Meaning |
+|---|---|---|
+| **Action time** | `media.taken_at`, `media.caption_created_at`, `comments.created_at`, `mentions.created_at` (unix seconds, UTC); `v_events.occurred_at` (ISO UTC) | When the user did it, according to Instagram. |
+| **Observation time** | `first_seen`, `last_seen` (ISO UTC) | The first and last capture in which the pipeline saw the row. This says nothing about when the action happened. |
+
+`v_events` contains:
+
+| event_type | actor → target | time |
+|---|---|---|
+| `post`, `reel`, `story` | owner | `taken_at` (publish time) |
+| `caption_edit` | owner | `caption_created_at`. When `caption_is_edited = 1`, Instagram reports the time of the **last** edit there. |
+| `comment` | commenter → media owner | `comments.created_at` |
+| `reply` | replier → parent comment author (NULL if the parent wasn't captured) | `comments.created_at` |
+| `mention` | author → mentioned user (NULL if unknown) | time of the comment, or publish time of the media for captions |
+
+The view deliberately leaves out **likes, follows, tags, reposts and coauthoring**. Instagram
+doesn't include a time for these, so they only appear as edges without an action time. Mentions
+in *edited* captions or comments are kept in `mentions` with `created_at = NULL`, because the
+mention may have been added by the edit.
 
 ### Example queries
 
@@ -107,6 +133,15 @@ GROUP BY 1, 2 HAVING co_liked > 1 ORDER BY 3 DESC;
 SELECT u.username, COUNT(*) AS coauthored
 FROM media_authors a JOIN users u USING (user_id)
 WHERE a.role = 'coauthor' GROUP BY 1 ORDER BY 2 DESC;
+
+-- Timeline of exact actions per day and type
+SELECT substr(occurred_at, 1, 10) AS day, event_type, COUNT(*)
+FROM v_events GROUP BY 1, 2 ORDER BY 1;
+
+-- Reply / mention interactions between users, in time order
+SELECT occurred_at, event_type, a.username AS actor, t.username AS target
+FROM v_events e JOIN users a ON a.user_id = e.actor_id LEFT JOIN users t ON t.user_id = e.target_user_id
+WHERE event_type IN ('reply', 'mention', 'comment') ORDER BY occurred_at;
 
 -- Collection completeness
 SELECT label, relation, expected, collected, ROUND(100.0 * collected / expected, 1) AS pct
