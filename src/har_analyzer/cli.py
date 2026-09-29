@@ -32,6 +32,22 @@ def _inspect(args, paths: Paths) -> None:
         report.print_summary(paths)
 
 
+def _restructure(args, paths: Paths) -> None:
+    from .restructure import pipeline
+
+    pipeline.run(paths)
+
+
+def _run_all(args, paths: Paths) -> None:
+    from .filter import engine
+    from .ingest import pipeline as ingest
+    from .restructure import pipeline as restructure
+
+    ingest.run(paths, force=args.force)
+    engine.run(paths, rebuild=args.rebuild)
+    restructure.run(paths)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="har-analyzer", description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(),
@@ -54,6 +70,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("what", choices=["rules", "unknown"])
     p.add_argument("--samples", action="store_true")
     p.set_defaults(func=_inspect)
+
+    p = sub.add_parser("restructure", help="stage 3: filtered frames -> dataset (full rebuild)")
+    p.set_defaults(func=_restructure)
+
+    p = sub.add_parser("run-all", help="run ingest, filter and restructure")
+    p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
+    p.add_argument("--rebuild", action="store_true", help="re-filter all frames")
+    p.set_defaults(func=_run_all)
 
     return parser
 
