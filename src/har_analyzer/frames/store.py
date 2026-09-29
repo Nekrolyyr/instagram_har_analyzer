@@ -42,6 +42,25 @@ def create_frames_table(conn: sqlite3.Connection, table: str = "frames", extra_c
     """)
 
 
+def create_sightings_table(conn: sqlite3.Connection) -> None:
+    """Every time a frame's content was seen – duplicates included (frames stay de-duplicated)."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS frame_sightings (
+            frame_id TEXT NOT NULL,
+            source_file TEXT NOT NULL,
+            source_entry_index INTEGER NOT NULL,
+            captured_at TEXT,
+            PRIMARY KEY (frame_id, source_file, source_entry_index)
+        );
+        CREATE INDEX IF NOT EXISTS ix_sightings_captured ON frame_sightings(captured_at);
+    """)
+
+
+def create_viewers_table(conn: sqlite3.Connection) -> None:
+    """Logged-in user(s) of the captures: id and username, used only for exclusion."""
+    conn.execute("CREATE TABLE IF NOT EXISTS viewers (viewer_id TEXT PRIMARY KEY, username TEXT)")
+
+
 def frame_to_row(frame: Frame) -> tuple:
     return (
         frame.frame_id, frame.api_kind, frame.api_name, frame.doc_id, frame.method, frame.host,

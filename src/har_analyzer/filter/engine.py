@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from ..common.db import connect
 from ..config import FILTER_VERSION, Paths
 from ..frames.model import Frame
-from ..frames.store import create_frames_table, insert_frames, iter_frame_rows, row_to_frame
+from ..frames.store import (create_frames_table, create_sightings_table, create_viewers_table,
+                            insert_frames, iter_frame_rows, row_to_frame)
 from .predicates import contains_entity, is_ok
 from .rule import Rule
 from .rules import ALL_RULES
@@ -81,6 +82,22 @@ def _track_doc_id(conn, frame: Frame) -> None:
     conn.execute("INSERT INTO doc_ids VALUES (?, ?, ?)", (frame.api_name, frame.doc_id, frame.captured_at))
 
 
+def copy_sightings_and_viewers(src, dst) -> int:
+    """Refresh stage-2 sightings (kept frames only) and viewers, so stage 3 reads stage 2 only.
+
+    Done in full every run: a new capture can add sightings to frames filtered earlier.
+    """
+    create_sightings_table(dst)
+    create_viewers_table(dst)
+    kept = {r[0] for r in dst.execute("SELECT frame_id FROM filtered_frames")}
+    dst.execute("DELETE FROM frame_sightings")
+    rows = [tuple(r) for r in src.execute("SELECT * FROM frame_sightings") if r[0] in kept]
+    dst.executemany("INSERT INTO frame_sightings VALUES (?,?,?,?)", rows)
+    dst.execute("DELETE FROM viewers")
+    dst.executemany("INSERT INTO viewers VALUES (?,?)", [tuple(r) for r in src.execute("SELECT * FROM viewers")])
+    return len(rows)
+
+
 def run(paths: Paths, rebuild: bool = False) -> Counter:
     src = connect(paths.frames_db)
     dst = connect(paths.filtered_db)
@@ -111,7 +128,9 @@ def run(paths: Paths, rebuild: bool = False) -> Counter:
             _insert_filtered(dst, frame, decision)
             _track_doc_id(dst, frame)
     dst.execute("INSERT OR REPLACE INTO meta VALUES ('filter_version', ?)", (str(FILTER_VERSION),))
+    sightings = copy_sightings_and_viewers(src, dst)
     dst.commit()
+    log.info("  %d sightings of kept frames", sightings)
 
     per_rule = dst.execute(
         "SELECT rule_id, action, reason, COUNT(*) FROM filter_decisions GROUP BY 1, 2, 3 ORDER BY 1"

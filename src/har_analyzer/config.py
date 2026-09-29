@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # Bump when the parsing / hashing logic changes so frames can be re-ingested.
-INGEST_VERSION = 1
+INGEST_VERSION = 2   # 2: frame_sightings + viewers tables
 # Bump when rules change in a way that requires re-filtering.
 FILTER_VERSION = 3
 

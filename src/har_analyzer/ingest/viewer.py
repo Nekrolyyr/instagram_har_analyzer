@@ -1,4 +1,8 @@
-"""Detect the logged-in user (viewer) of a capture. Only the numeric id is kept."""
+"""Detect the logged-in user (viewer) of a capture.
+
+Only the numeric id and the username are kept; they are needed to exclude the viewer's
+own interactions (and @mentions of the viewer) from the dataset.
+"""
 
 from http.cookies import SimpleCookie
 
@@ -26,4 +30,16 @@ def viewer_from_response(response) -> str | None:
         value = get_path(response, path)
         if value:
             return str(value)
+    return None
+
+
+def viewer_username(response, viewer_id: str | None) -> str | None:
+    """Username of the viewer if the response reveals it (viewer block or own profile)."""
+    if not viewer_id:
+        return None
+    for path in ("data.viewer.user", "data.xdt_viewer.user", "data.user"):
+        user = get_path(response, path)
+        if isinstance(user, dict) and user.get("username") \
+                and str(user.get("pk") or user.get("id") or "") == viewer_id:
+            return user["username"]
     return None

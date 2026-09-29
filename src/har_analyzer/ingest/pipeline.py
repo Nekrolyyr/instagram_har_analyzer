@@ -11,13 +11,13 @@ from ..common.db import connect
 from ..config import INGEST_VERSION, Paths
 from ..frames.hashing import assign_frame_id
 from ..frames.model import Frame
-from ..frames.store import create_frames_table, insert_frames
+from ..frames.store import create_frames_table, create_sightings_table, create_viewers_table, insert_frames
 from .body_decoder import decode_text, merge_graphql_chunks, parse_json_chunks
 from .classifier import classify
 from .har_reader import iter_entries
 from .html_preload import extract_payloads, shortcode_from_path
 from .prefilter import keep_entry
-from .viewer import viewer_from_request, viewer_from_response
+from .viewer import viewer_from_request, viewer_from_response, viewer_username
 
 log = logging.getLogger(__name__)
 BATCH_SIZE = 500
@@ -55,7 +55,17 @@ def init_db(conn) -> None:
             ingest_version INTEGER,
             ingested_at TEXT
         )""")
+    create_sightings_table(conn)
+    create_viewers_table(conn)
     conn.commit()
+
+
+def record_viewer(conn, frame: Frame) -> None:
+    if not frame.viewer_id:
+        return
+    username = viewer_username(frame.response, frame.viewer_id)
+    conn.execute("INSERT INTO viewers VALUES (?, ?) ON CONFLICT(viewer_id) DO UPDATE SET "
+                 "username = COALESCE(excluded.username, username)", (frame.viewer_id, username))
 
 
 def entry_to_frames(entry: dict, index: int, source_file: str, viewer_hint: str | None) -> Iterator[Frame]:
@@ -102,10 +112,14 @@ def entry_to_frames(entry: dict, index: int, source_file: str, viewer_hint: str 
 def ingest_file(conn, path: Path, force: bool = False) -> FileStats:
     stats = FileStats(file_name=path.name)
     sha = file_sha256(path)
-    if not force and conn.execute("SELECT 1 FROM ingested_files WHERE file_sha256=?", (sha,)).fetchone():
-        stats.skipped = True
-        log.info("%s already ingested – skipped (use --force to re-ingest)", path.name)
-        return stats
+    done = conn.execute("SELECT ingest_version FROM ingested_files WHERE file_sha256=?", (sha,)).fetchone()
+    if done and not force:
+        if done[0] == INGEST_VERSION:
+            stats.skipped = True
+            log.info("%s already ingested – skipped (use --force to re-ingest)", path.name)
+            return stats
+        log.info("%s was ingested with version %s – re-ingesting with version %s",
+                 path.name, done[0], INGEST_VERSION)
 
     viewer = None
     batch: list[Frame] = []
@@ -114,6 +128,12 @@ def ingest_file(conn, path: Path, force: bool = False) -> FileStats:
         added = insert_frames(conn, batch)
         stats.frames_new += added
         stats.duplicates += len(batch) - added
+        conn.executemany(
+            "INSERT OR IGNORE INTO frame_sightings VALUES (?,?,?,?)",
+            [(f.frame_id, f.source_file, f.source_entry_index, f.captured_at) for f in batch],
+        )
+        for f in batch:
+            record_viewer(conn, f)
         batch.clear()
 
     for index, entry in iter_entries(path):
