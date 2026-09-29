@@ -40,10 +40,6 @@ def rest(path, response=None):
     (lambda: rest("/api/v1/media/5/comments/"), "COMMENTS"),
     (lambda: rest("/api/v1/media/5/comments/6/child_comments/"), "COMMENTS"),
     (lambda: rest("/api/v1/media/5/likers/"), "LIKERS"),
-    (lambda: gql("PolarisClipsHomeRootQuery"), "REELS_FEED"),
-    (lambda: gql("PolarisFeedTimelineRootV2Query"), "HOME_FEED"),
-    (lambda: gql("PolarisProfileSuggestedUsersWithPreloadableQuery"), "RELATED_ACCOUNTS"),
-    (lambda: gql("PolarisProfileSuggestedUsersWithLazyQueryQuery"), "RELATED_ACCOUNTS"),
     (lambda: gql("PolarisFollowListContentWrapperQuery"), "PROFILE_INFO"),
     (lambda: gql("PolarisPostChildCommentsQuery"), "COMMENTS"),
 ])
@@ -67,6 +63,10 @@ def test_keep_rules(frame_factory, rule_id):
     (lambda: gql("PolarisStoriesV3AdsPoolQuery"), "DROP_ADS_PROMO"),
     (lambda: gql("PolarisStoriesV3ReelPageStandaloneQuery"), "STORIES"),   # disabled -> drop
     (lambda: gql("PolarisStoriesV3ReelPageGalleryPaginationQuery"), "STORIES"),
+    (lambda: gql("PolarisClipsHomeRootQuery"), "REELS_FEED"),
+    (lambda: gql("PolarisFeedTimelineRootV2Query"), "HOME_FEED"),
+    (lambda: gql("PolarisProfileSuggestedUsersWithPreloadableQuery"), "RELATED_ACCOUNTS"),
+    (lambda: gql("PolarisProfileSuggestedUsersWithLazyQueryQuery"), "RELATED_ACCOUNTS"),
     (lambda: gql("SomethingBrandNewQuery"), UNMATCHED),
 ])
 def test_drop_rules(frame_factory, rule_id):
