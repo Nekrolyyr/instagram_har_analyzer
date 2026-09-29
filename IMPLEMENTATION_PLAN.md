@@ -321,7 +321,24 @@ Instagram_HAR_analyzer/
 - `data/` and `source/` stay out of git. Test fixtures must be synthetic.
 - The dataset contains personal data of third parties (usernames, comments). Keep it local and restrict access. If results are published, consider pseudonymising `user_id` and `username` (a salted hash) with an `export --pseudonymize` flag.
 
-## 7. Open points / assumptions to confirm
+## 7. Implementation status and deviations from this plan
+
+All milestones M0–M5 are implemented. Results on the two sample captures:
+
+- 219 unique frames were ingested. After filtering, 119 remain.
+- The dataset holds 986 users, 164 media, 54 comments, 367 follows, 162 likes, 566 media-author rows, 435 tags and 392 related-account rows, with 0 extract errors.
+- A full `run-all` takes about 5 s.
+- Peak memory while ingesting the 307 MB file is 58 MB.
+
+Deviations:
+- `coverage` is a **view** (`v_coverage`) instead of a table, so it can never drift from the edge tables.
+- Two tables were added. `media_tags` stores tagged users, because media carry `usertags`. `username_history` stores every username seen for a user.
+- Home-feed ads (`node.ad.items`, `ad_id`) and carousel children are excluded explicitly.
+- Profile HTML pages (`/{username}/`) carry no preloaded data. Only `/p/{code}/` pages do.
+- Scalar attributes use timestamp-based "newest wins" (`CASE WHEN excluded.last_seen >= last_seen`), so the extractor processing order doesn't matter.
+- Added: `har-analyzer check` (regression baseline in `data/baseline.json`) and a `doc_ids` table in stage 2 that logs query version drift.
+
+## 8. Open points / assumptions to confirm
 
 1. **Reposts.** The samples contain only `media_repost_count`, with no call listing *who* reposted or a profile's reposts. The `PROFILE_REPOSTS` rule and the `reposts` table are prepared, but a capture that opens a profile's "Reposts" tab is needed to finalise the parser.
 2. **Likers of reels / GraphQL likers**, **child comments (replies)** and **comment likers** were not captured yet. Their rules are marked *expected*.

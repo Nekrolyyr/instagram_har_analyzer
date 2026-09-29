@@ -28,6 +28,11 @@ Or run the stages one by one:
 | `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
+| `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
+
+The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
+`doc_id`. That means Instagram deployed a new version of the query, so check that its
+extractor still produces data.
 
 (`python -m har_analyzer …` works the same.)
 

@@ -44,6 +44,13 @@ def _export(args, paths: Paths) -> None:
     export.run(paths, args.format, pseudonymize=args.pseudonymize, out_dir=args.out)
 
 
+def _check(args, paths: Paths) -> None:
+    from . import check
+
+    if not check.run(paths, update=args.update):
+        raise SystemExit(1)
+
+
 def _run_all(args, paths: Paths) -> None:
     from .filter import engine
     from .ingest import pipeline as ingest
@@ -86,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pseudonymize", action="store_true",
                    help="replace user ids/usernames by salted hashes, drop names and bios")
     p.set_defaults(func=_export)
+
+    p = sub.add_parser("check", help="compare dataset counts with the local baseline (data/baseline.json)")
+    p.add_argument("--update", action="store_true", help="overwrite the baseline with the current counts")
+    p.set_defaults(func=_check)
 
     p = sub.add_parser("run-all", help="run ingest, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")

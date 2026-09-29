@@ -51,6 +51,9 @@ def init_db(conn) -> None:
         );
         CREATE INDEX IF NOT EXISTS ix_decisions_rule ON filter_decisions(rule_id, action);
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS doc_ids (
+            api_name TEXT, doc_id TEXT, first_seen TEXT, PRIMARY KEY (api_name, doc_id)
+        );
     """)
     conn.commit()
 
@@ -59,6 +62,23 @@ def _insert_filtered(conn, frame: Frame, decision: Decision) -> None:
     insert_frames(conn, [frame], table="filtered_frames", replace=True,
                   extra={"rule_id": decision.rule_id, "category": decision.category,
                          "filter_version": FILTER_VERSION})
+
+
+def _track_doc_id(conn, frame: Frame) -> None:
+    """Warn when a known GraphQL query shows up with a new persisted ``doc_id``.
+
+    A new doc_id means Instagram deployed a new version of the query; its response shape
+    may have changed, so the extractor for that rule should be verified.
+    """
+    if frame.api_kind != "graphql" or not frame.doc_id:
+        return
+    known = {r[0] for r in conn.execute("SELECT doc_id FROM doc_ids WHERE api_name = ?", (frame.api_name,))}
+    if frame.doc_id in known:
+        return
+    if known:
+        log.warning("doc_id drift: %s now uses doc_id %s (known: %s) – verify its extractor",
+                    frame.api_name, frame.doc_id, ", ".join(sorted(known)))
+    conn.execute("INSERT INTO doc_ids VALUES (?, ?, ?)", (frame.api_name, frame.doc_id, frame.captured_at))
 
 
 def run(paths: Paths, rebuild: bool = False) -> Counter:
@@ -71,7 +91,7 @@ def run(paths: Paths, rebuild: bool = False) -> Counter:
         log.info("Filter version changed (%s -> %s): rebuilding", stored[0], FILTER_VERSION)
         rebuild = True
     if rebuild:
-        dst.executescript("DELETE FROM filtered_frames; DELETE FROM filter_decisions;")
+        dst.executescript("DELETE FROM filtered_frames; DELETE FROM filter_decisions; DELETE FROM doc_ids;")
 
     done = {r[0] for r in dst.execute("SELECT frame_id FROM filter_decisions")}
     stats: Counter = Counter()
@@ -89,6 +109,7 @@ def run(paths: Paths, rebuild: bool = False) -> Counter:
         stats[decision.action] += 1
         if decision.action == "keep":
             _insert_filtered(dst, frame, decision)
+            _track_doc_id(dst, frame)
     dst.execute("INSERT OR REPLACE INTO meta VALUES ('filter_version', ?)", (str(FILTER_VERSION),))
     dst.commit()
 

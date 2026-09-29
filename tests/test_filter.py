@@ -79,6 +79,25 @@ def test_rule_ids_unique_and_labelled():
     assert all(r.label for r in ALL_RULES)
 
 
+def test_doc_id_drift_is_logged(project, caplog):
+    import json
+    from urllib.parse import urlencode
+
+    from conftest import write_har
+
+    entries = [graphql_entry("PolarisProfilePageContentQuery", {"id": "1"}, {"data": {"user": USER}}),
+               graphql_entry("PolarisProfilePageContentQuery", {"id": "2"}, {"data": {"user": {**USER, "pk": "2"}}},
+                             ts="2026-09-30T00:00:00.000Z")]
+    entries[1]["request"]["postData"]["text"] = urlencode({
+        "fb_api_req_friendly_name": "PolarisProfilePageContentQuery", "doc_id": "999",
+        "variables": json.dumps({"id": "2"})})
+    write_har(project.source / "session1.har", entries)
+    pipeline.run(project)
+    with caplog.at_level("WARNING"):
+        engine.run(project)
+    assert "doc_id drift: PolarisProfilePageContentQuery now uses doc_id 999" in caplog.text
+
+
 def test_engine_incremental(project):
     pipeline.run(project)
     first = engine.run(project)
