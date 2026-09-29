@@ -38,6 +38,12 @@ def _restructure(args, paths: Paths) -> None:
     pipeline.run(paths)
 
 
+def _export(args, paths: Paths) -> None:
+    from .restructure import export
+
+    export.run(paths, args.format, pseudonymize=args.pseudonymize, out_dir=args.out)
+
+
 def _run_all(args, paths: Paths) -> None:
     from .filter import engine
     from .ingest import pipeline as ingest
@@ -73,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("restructure", help="stage 3: filtered frames -> dataset (full rebuild)")
     p.set_defaults(func=_restructure)
+
+    p = sub.add_parser("export", help="export the dataset (csv | parquet | graphml)")
+    p.add_argument("--format", choices=["csv", "parquet", "graphml"], default="csv")
+    p.add_argument("--out", type=Path, help="output directory (default: data/export/<format>)")
+    p.add_argument("--pseudonymize", action="store_true",
+                   help="replace user ids/usernames by salted hashes, drop names and bios")
+    p.set_defaults(func=_export)
 
     p = sub.add_parser("run-all", help="run ingest, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
