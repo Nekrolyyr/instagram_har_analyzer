@@ -35,8 +35,14 @@ def run(paths: Paths, update: bool = False) -> bool:
         before = baseline.get(table)
         if before is None:
             continue
-        # Errors / unresolved should not grow, everything else should not shrink.
-        worse = count > before if table in ("extract_errors", "unresolved_usernames") else count < before
+        # Extract errors must not grow, data tables must not shrink. Unresolved usernames
+        # naturally grow with new captures, so they are only reported.
+        if table == "unresolved_usernames":
+            worse = False
+        elif table == "extract_errors":
+            worse = count > before
+        else:
+            worse = count < before
         if worse:
             ok = False
         if count != before:

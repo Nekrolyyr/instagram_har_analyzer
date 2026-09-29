@@ -68,7 +68,7 @@ extractor still produces data.
 | `comments` | Comments and replies (`parent_comment_pk`). |
 | `follows` | Directed edges `follower_id → followee_id`, taken from both follower and following lists. |
 | `likes` | Likes, with `source` = `likers`, `facepile` or `top_likers`. |
-| `reposts` | Who reposted what. The table is ready, but no repost call appears in the captures yet. |
+| `reposts` | Who reposted what, from a profile's Reposts tab. In the captures so far Instagram returned no visible reposts, so the table is empty. |
 | `media_authors` | Owner and coauthors of each media. |
 | `media_tags` | Users tagged in a media. |
 | `related_accounts` | Accounts Instagram suggests as related to a profile. |

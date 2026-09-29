@@ -94,6 +94,53 @@ def test_rebuild_is_deterministic(project):
     assert conn.execute("SELECT COUNT(*) FROM likes").fetchone()[0] == first
 
 
+def _reposts_response(items):
+    # Real shape of PolarisProfileRepostsTabContentQuery (captures so far only had null items).
+    return {"data": {"fetch__XDTUserDict": {"id": FAN, "user_reposts_timeline": {
+        "repost_grid_items": items, "repost_more_available": False, "repost_next_max_id": None}}}}
+
+
+def test_reposts_tab(project):
+    items = [{"media": media(pk="3000000000000000009", code="RePoStEdXyZ", owner=COAUTHOR)}]
+    write_har(project.source / "reposts.har", [
+        graphql_entry("PolarisProfileRepostsTabContentQuery", {"user_id": FAN}, _reposts_response(items)),
+        graphql_entry("PolarisProfileRepostsTabContentQuery", {"user_id": OWNER}, _reposts_response(None)),
+    ])
+    conn = build(project)
+    row = conn.execute("SELECT repost_media_ids FROM v_profile WHERE user_id = ?", (FAN,)).fetchone()
+    assert json.loads(row["repost_media_ids"]) == ["3000000000000000009"]
+    reposted = conn.execute("SELECT repost_user_ids, owner_id FROM v_media WHERE code = 'RePoStEdXyZ'").fetchone()
+    assert json.loads(reposted["repost_user_ids"]) == [FAN] and reposted["owner_id"] == COAUTHOR
+    fil = sqlite3.connect(project.filtered_db)
+    assert fil.execute("SELECT reason FROM filter_decisions WHERE rule_id = 'PROFILE_REPOSTS' AND action = 'drop'"
+                       ).fetchone()[0] == "empty payload"
+
+
+def test_graphql_child_comments(project):
+    reply = {"__typename": "XDTCommentDict", "pk": "5009", "text": "reply", "created_at": 1790000300,
+             "comment_like_count": 0, "child_comment_count": None, "parent_comment_id": "5001",
+             "user": user(FAN, "fan_account")}
+    write_har(project.source / "replies.har", [graphql_entry(
+        "PolarisPostChildCommentsQuery", {"media_id": MEDIA_PK, "parent_comment_id": "5001"},
+        {"data": {"xdt_api__v1__media__media_id__comments__parent_comment_id__child_comments__connection": {
+            "edges": [{"node": reply, "cursor": "x"}], "page_info": {"has_next_page": False}}}})])
+    conn = build(project)
+    row = conn.execute("SELECT media_pk, parent_comment_pk, user_id FROM comments WHERE comment_pk = '5009'").fetchone()
+    assert tuple(row) == (MEDIA_PK, "5001", FAN)
+
+
+def test_follow_list_header_updates_counts_without_username(project):
+    write_har(project.source / "followlist.har", [graphql_entry(
+        "PolarisFollowListContentWrapperQuery", {"id": OWNER},
+        {"data": {"user": {"pk": OWNER, "id": OWNER, "follower_count": 777, "is_private": False,
+                           "account_type": 3, "is_verified": False, "friendship_status": {"following": True}}}},
+        ts="2026-09-30T00:00:00.000Z")])
+    conn = build(project)
+    row = conn.execute("SELECT username, follower_count, profile_fetched FROM users WHERE user_id = ?",
+                       (OWNER,)).fetchone()
+    assert tuple(row) == ("owner_account", 777, 1)     # username kept from the full header
+
+
 @pytest.mark.parametrize("key", ["ad", "carousel_media"])
 def test_ads_and_carousel_children_are_not_media(project, key):
     feed = {"data": {"xdt_api__v1__feed__timeline__connection": {"edges": [

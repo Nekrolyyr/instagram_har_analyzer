@@ -340,7 +340,7 @@ Deviations:
 
 ## 8. Open points / assumptions to confirm
 
-1. **Reposts.** The samples contain only `media_repost_count`, with no call listing *who* reposted or a profile's reposts. The `PROFILE_REPOSTS` rule and the `reposts` table are prepared, but a capture that opens a profile's "Reposts" tab is needed to finalise the parser.
-2. **Likers of reels / GraphQL likers**, **child comments (replies)** and **comment likers** were not captured yet. Their rules are marked *expected*.
+1. **Reposts.** The third capture (`…11-46-20.har`) contains the repost endpoint: `PolarisProfileRepostsTabContentQuery` (variable `user_id`), with the response at `data.fetch__XDTUserDict.user_reposts_timeline.repost_grid_items`. In all 9 calls Instagram returned `repost_grid_items: null`, meaning none of those profiles had visible reposts. No other call in any capture names reposting users; only `media_repost_count` exists. The rule and extractor are in place, and the extractor finds media anywhere inside the grid items. The exact item shape still needs to be confirmed with a profile that has reposts.
+2. **Comments.** Replies (`PolarisPostChildCommentsQuery`) are now confirmed and extracted with media id and `parent_comment_pk`. For some posts the *first* comment page (`PolarisPostCommentsContainerQuery`) was not in the capture, only later pages and replies. It was probably served from the browser cache or loaded before recording started, so a few replies point to parent comments that aren't in the dataset. `/ajax/route-definition/` only carries preloader references, no data. **Likers of reels / GraphQL likers** and **comment likers** have still not been captured.
 3. **Story data** is off by default. Enable it if stories count as "further context".
 4. **Home feed and reels feed** are kept as CONTEXT. They add many posts that are unrelated to the profiles under study. Disable those two rules if the dataset should contain only the profiles browsed on purpose.

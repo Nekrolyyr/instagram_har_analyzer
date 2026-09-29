@@ -43,6 +43,9 @@ def rest(path, response=None):
     (lambda: gql("PolarisClipsHomeRootQuery"), "REELS_FEED"),
     (lambda: gql("PolarisFeedTimelineRootV2Query"), "HOME_FEED"),
     (lambda: gql("PolarisProfileSuggestedUsersWithPreloadableQuery"), "RELATED_ACCOUNTS"),
+    (lambda: gql("PolarisProfileSuggestedUsersWithLazyQueryQuery"), "RELATED_ACCOUNTS"),
+    (lambda: gql("PolarisFollowListContentWrapperQuery"), "PROFILE_INFO"),
+    (lambda: gql("PolarisPostChildCommentsQuery"), "COMMENTS"),
 ])
 def test_keep_rules(frame_factory, rule_id):
     decision = decide(frame_factory())
@@ -59,7 +62,11 @@ def test_keep_rules(frame_factory, rule_id):
     (lambda: gql("PolarisAPIGetFrCookieQuery"), "DROP_SESSION"),
     (lambda: gql("PolarisCaaFetaSavePasswordModalGatedIsFetaQuery"), "DROP_SESSION"),
     (lambda: gql("PolarisProfileNoteBubbleQuery"), "DROP_UI_NOISE"),
+    (lambda: gql("PolarisThreadsNavItemWithBadgeQuery"), "DROP_UI_NOISE"),
+    (lambda: rest("/api/v1/web/get_profile_pic_props/some.user/"), "DROP_UI_NOISE"),
+    (lambda: gql("PolarisStoriesV3AdsPoolQuery"), "DROP_ADS_PROMO"),
     (lambda: gql("PolarisStoriesV3ReelPageStandaloneQuery"), "STORIES"),   # disabled -> drop
+    (lambda: gql("PolarisStoriesV3ReelPageGalleryPaginationQuery"), "STORIES"),
     (lambda: gql("SomethingBrandNewQuery"), UNMATCHED),
 ])
 def test_drop_rules(frame_factory, rule_id):

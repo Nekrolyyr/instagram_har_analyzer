@@ -27,5 +27,6 @@ RULES: list[Rule] = [
          "PolarisSchoolPartnerProfileBadgeQuery",
          "PolarisProfileDirectOrPartnershipInboxMessageEligibilityQuery",
          "PolarisProfileStoryHighlightsTrayContentQuery", "PolarisStoriesV3TrayContainerQuery",
-         "html:xdt_api__v1__web__accounts__get_encrypted_credentials"),
+         "html:xdt_api__v1__web__accounts__get_encrypted_credentials",
+         api_name_regex=r"Badge\w*Query$|^/api/v1/web/get_profile_pic_props/"),
 ]
