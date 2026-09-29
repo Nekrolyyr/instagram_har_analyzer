@@ -66,13 +66,17 @@ def row_to_frame(row: sqlite3.Row) -> Frame:
     )
 
 
-def insert_frames(conn: sqlite3.Connection, frames: Iterable[Frame], table: str = "frames") -> int:
-    """Insert frames, ignoring duplicates. Returns the number of new rows."""
-    placeholders = ",".join("?" * len(Frame.COLUMNS))
+def insert_frames(conn: sqlite3.Connection, frames: Iterable[Frame], table: str = "frames",
+                  extra: dict | None = None, replace: bool = False) -> int:
+    """Insert frames (plus constant ``extra`` columns). Returns the number of new rows."""
+    extra = extra or {}
+    columns = Frame.COLUMNS + tuple(extra)
+    placeholders = ",".join("?" * len(columns))
+    verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
     before = conn.total_changes
     conn.executemany(
-        f"INSERT OR IGNORE INTO {table} ({','.join(Frame.COLUMNS)}) VALUES ({placeholders})",
-        (frame_to_row(f) for f in frames),
+        f"{verb} INTO {table} ({','.join(columns)}) VALUES ({placeholders})",
+        (frame_to_row(f) + tuple(extra.values()) for f in frames),
     )
     return conn.total_changes - before
 

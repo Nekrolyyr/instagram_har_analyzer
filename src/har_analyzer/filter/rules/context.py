@@ -1,0 +1,14 @@
+"""Calls that add context about other users' content (feeds, related accounts, stories)."""
+
+from ..rule import Category, Rule, keep
+
+RULES: list[Rule] = [
+    keep("REELS_FEED", "Reels tab feed: reels content and their authors", Category.CONTEXT,
+         "PolarisClipsHomeRootQuery", "PolarisClipsTabRootPaginationQuery"),
+    keep("HOME_FEED", "Home timeline: posts of other users", Category.CONTEXT,
+         "PolarisFeedTimelineRootV2Query", "PolarisFeedRootPaginationCachedQuery_subscribe"),
+    keep("RELATED_ACCOUNTS", "Accounts Instagram suggests as related to a profile", Category.CONTEXT,
+         "PolarisProfileSuggestedUsersWithPreloadableQuery"),
+    keep("STORIES", "Story items of a profile (disabled by default)", Category.CONTEXT,
+         "PolarisStoriesV3ReelPageStandaloneQuery", enabled=False),
+]

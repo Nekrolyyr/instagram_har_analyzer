@@ -15,6 +15,23 @@ def _ingest(args, paths: Paths) -> None:
     pipeline.run(paths, files=files, force=args.force)
 
 
+def _filter(args, paths: Paths) -> None:
+    from .filter import engine, report
+
+    engine.run(paths, rebuild=args.rebuild)
+    if args.report_unknown:
+        report.print_unknown(paths, samples=args.samples)
+
+
+def _inspect(args, paths: Paths) -> None:
+    from .filter import report
+
+    if args.what == "unknown":
+        report.print_unknown(paths, samples=args.samples)
+    else:
+        report.print_summary(paths)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="har-analyzer", description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(),
@@ -26,6 +43,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="*", help="HAR files (default: source/*.har)")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
     p.set_defaults(func=_ingest)
+
+    p = sub.add_parser("filter", help="stage 2: frames -> useful labelled frames")
+    p.add_argument("--rebuild", action="store_true", help="re-evaluate all frames (after rule changes)")
+    p.add_argument("--report-unknown", action="store_true", help="list calls no rule matched")
+    p.add_argument("--samples", action="store_true", help="include a response key tree per unknown call")
+    p.set_defaults(func=_filter)
+
+    p = sub.add_parser("inspect", help="show filter decisions or unknown calls")
+    p.add_argument("what", choices=["rules", "unknown"])
+    p.add_argument("--samples", action="store_true")
+    p.set_defaults(func=_inspect)
 
     return parser
 
