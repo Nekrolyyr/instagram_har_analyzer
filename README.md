@@ -28,6 +28,7 @@ Or run the stages one by one:
 | `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
+| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--posts PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -57,6 +58,28 @@ extractor still produces data.
 3. For a new keep rule, register an extractor for its `id` in `restructure/extractors/__init__.py`.
    Most media or user lists can reuse `extract_media` or `extract_related`.
 4. Run `har-analyzer filter --rebuild`, then `har-analyzer restructure`.
+
+## Profile enrichment
+
+Most users in the dataset were only seen in lists (likers, followers, comments), so their full
+profile (`profile_fetched = 0`) is missing. The collector fetches it from your logged-in browser:
+
+1. `har-analyzer targets --limit 300 --posts 1` writes `data/targets.json`. It lists the most
+   relevant users without a profile, plus the newest captured `doc_id`s of the profile queries.
+2. In a logged-in `www.instagram.com` tab (Firefox Dev Edition), open the console (F12) and paste
+   [`collector/ig_profile_collector.js`](collector/ig_profile_collector.js). In the panel, pick
+   `data/targets.json`, click **Test 1** first, then **Start**.
+3. The collector saves `network-log-<time>_USER-collector.har` every 100 users and when it stops.
+   Move the files into `source/` and run `har-analyzer run-all`.
+4. Run `targets` again for the next batch. Users fetched in the meantime drop out of the list.
+
+Per user it sends `PolarisProfilePageContentQuery` and, for visible accounts, one or more
+`PolarisProfilePostsQuery` pages. It waits 500 ms between users (`targets --delay-ms`, or the field in the panel) and takes a long break every
+100 users. It stops immediately on a rate limit, a checkpoint or a logout. The HAR files it writes
+contain no session tokens. Automated requests go against Instagram's terms of use and can get the
+account blocked, so keep the runs small. If a query starts failing, record a new manual `_USER`
+capture, ingest it and run `targets` again to pick up the new `doc_id`s. Details are in
+[PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md).
 
 ## Dataset (`data/03_dataset.sqlite`)
 

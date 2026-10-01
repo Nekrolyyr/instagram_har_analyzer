@@ -51,6 +51,25 @@ def _check(args, paths: Paths) -> None:
         raise SystemExit(1)
 
 
+def _delay_range(value: str) -> list[int]:
+    try:
+        low, _, high = value.partition("-")
+        bounds = [int(low), int(high or low)]
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected milliseconds like 500 or 500-2000") from None
+    if bounds[0] < 0 or bounds[1] < bounds[0]:
+        raise argparse.ArgumentTypeError("expected 0 <= MS <= MAX")
+    return bounds
+
+
+def _targets(args, paths: Paths) -> None:
+    from . import targets
+
+    targets.run(paths, out=args.out, limit=args.limit or None, min_score=args.min_score,
+                include_private=not args.skip_private, posts_pages=args.posts,
+                delay_ms=args.delay_ms)
+
+
 def _run_all(args, paths: Paths) -> None:
     from .filter import engine
     from .ingest import pipeline as ingest
@@ -97,6 +116,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="compare dataset counts with the local baseline (data/baseline.json)")
     p.add_argument("--update", action="store_true", help="overwrite the baseline with the current counts")
     p.set_defaults(func=_check)
+
+    p = sub.add_parser("targets", help="write data/targets.json for the in-browser profile collector")
+    p.add_argument("--limit", type=int, default=300, help="max. number of users (0 = all, default: 300)")
+    p.add_argument("--min-score", type=int, default=1,
+                   help="skip users that appear less often in the dataset (default: 1)")
+    p.add_argument("--skip-private", action="store_true", help="leave out accounts known to be private")
+    p.add_argument("--posts", type=int, default=1, metavar="PAGES",
+                   help="posts pages (12 each) to fetch per public profile (default: 1, 0 = none)")
+    p.add_argument("--delay-ms", type=_delay_range, metavar="MS[-MAX]",
+                   help="pause between two users in ms, fixed or a random range like 500-2000 "
+                        "(default: 500; can also be changed in the collector panel)")
+    p.add_argument("--out", type=Path, help="output file (default: data/targets.json)")
+    p.set_defaults(func=_targets)
 
     p = sub.add_parser("run-all", help="run ingest, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
