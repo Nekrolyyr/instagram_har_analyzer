@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import random
 import time
 from dataclasses import asdict, dataclass
@@ -124,20 +125,43 @@ def load_queue(path: Path, progress: Progress, limit: int | None) -> list[dict]:
     return queue[:limit] if limit else queue
 
 
+def prune_targets(path: Path, progress: Progress) -> int:
+    """Remove targets that are finished (done / private / not found) from the target file.
+
+    Everything else in the file (queries, options, ...) is kept; targets with an error stay so
+    the next run retries them. Returns the number of removed targets.
+    """
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    targets = doc.get("targets", [])
+    remaining = [t for t in targets if not progress.is_finished(t.get("user_id"))]
+    removed = len(targets) - len(remaining)
+    if removed:
+        doc["targets"] = remaining
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    return removed
+
+
 def run(paths: Paths, opts: BrowseOptions, page=None, pacer: Pacer | None = None) -> int:
     pacer = pacer or Pacer()
     progress = Progress(paths.data / "browse_progress.json")
-    queue = load_queue(opts.targets or paths.data / "targets.json", progress, opts.limit)
+    targets_path = opts.targets or paths.data / "targets.json"
+    queue = load_queue(targets_path, progress, opts.limit)
     if opts.max_profiles:
         queue = queue[:opts.max_profiles]
-    if not queue:
-        log.info("no open targets – every target in the file is in %s", progress.path)
-        return 0
-    log.info("%d targets queued (followers ~%d, following ~%d per profile%s)", len(queue), opts.followers,
-             opts.following, ", dry run" if opts.dry_run else "")
-
-    with keep_awake(opts.keep_awake):
-        return _run_queue(queue, opts, progress, pacer, page)
+    try:
+        if not queue:
+            log.info("no open targets – every target in the file is in %s", progress.path)
+            return 0
+        log.info("%d targets queued (followers ~%d, following ~%d per profile%s)", len(queue),
+                 opts.followers, opts.following, ", dry run" if opts.dry_run else "")
+        with keep_awake(opts.keep_awake):
+            return _run_queue(queue, opts, progress, pacer, page)
+    finally:
+        if not opts.dry_run:
+            removed = prune_targets(targets_path, progress)
+            log.info("%d scraped profiles removed from %s", removed, targets_path)
 
 
 def _run_queue(queue: list[dict], opts: BrowseOptions, progress: Progress, pacer: Pacer, page) -> int:

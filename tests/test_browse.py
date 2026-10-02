@@ -286,6 +286,30 @@ def test_run_records_progress_and_resumes(tmp_path):
     assert "3" not in progress.users
     queue = runner.load_queue(paths.data / "targets.json", progress, None)
     assert [t["username"] for t in queue] == ["x"]
+    # finished targets were removed from the file; the stopped one ("x") is still there
+    doc = json.loads((paths.data / "targets.json").read_text(encoding="utf-8"))
+    assert [t["username"] for t in doc["targets"]] == ["x"]
+
+
+def test_prune_keeps_errors_and_other_keys_and_dry_run_keeps_all(tmp_path):
+    from har_analyzer.config import Paths
+
+    paths = Paths(root=tmp_path)
+    paths.data.mkdir()
+    path = paths.data / "targets.json"
+    path.write_text(json.dumps({"need": "follows", "targets": [
+        {"user_id": "1", "username": "a"}, {"user_id": "2", "username": "b"}]}), encoding="utf-8")
+    progress = Progress(paths.data / "browse_progress.json")
+    progress.record("1", "a", {"status": "done"})
+    progress.record("2", "b", {"status": "error", "error": "x"})
+    assert runner.prune_targets(path, progress) == 1
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert doc["need"] == "follows" and [t["user_id"] for t in doc["targets"]] == ["2"]
+
+    path.write_text(json.dumps({"targets": [{"user_id": "3", "username": "c"}]}), encoding="utf-8")
+    page = FakePage({"c": {"followers": 5, "following": 5}})
+    assert runner.run(paths, fast_opts(dry_run=True), page=page, pacer=pacer()) == 0
+    assert len(json.loads(path.read_text(encoding="utf-8"))["targets"]) == 1
 
 
 # ---------------------------------------------------------------- targets --need follows

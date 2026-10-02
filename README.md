@@ -106,7 +106,9 @@ count, at the "Vorschläge für dich" section, when nothing loads any more (larg
 only part of their list) or after 40 scroll steps / 3 minutes. Private and missing profiles are
 skipped. A logout, checkpoint or "Versuche es später noch einmal" message stops the run.
 `data/browse_progress.json` records every visited profile with its counts and stop reasons;
-profiles marked done, private or not found are not visited again (delete the file to start over).
+profiles marked done, private or not found are not visited again (delete the file to start over)
+and are removed from the target file at the end of every run (not with `--dry-run`); profiles
+that hit an error stay in it and are retried.
 The command does not close Firefox. Firefox reports itself as automated while Marionette is on,
 and automated browsing goes against Instagram's terms of use, so keep runs small.
 

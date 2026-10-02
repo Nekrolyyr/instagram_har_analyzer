@@ -1,7 +1,7 @@
 """Calls that add context about other users' content (feeds, related accounts, stories).
 
-Feeds and related accounts are dropped: they add content unrelated to the profiles
-under study. Switch ``drop`` back to ``keep`` to include them again.
+Feeds are dropped: they add content unrelated to the profiles under study. Related accounts
+are kept (``related_accounts`` table). Switch ``drop`` / ``keep`` to change that.
 """
 
 from ..rule import Category, Rule, drop, keep
@@ -12,7 +12,9 @@ RULES: list[Rule] = [
     drop("HOME_FEED", "Home timeline: posts of other users",
          "PolarisFeedTimelineRootV2Query", "PolarisFeedRootPaginationCachedQuery_subscribe",
          category=Category.CONTEXT),
-    keep("RELATED_ACCOUNTS", "Accounts Instagram suggests as related to a profile", category=Category.CONTEXT),
+    keep("RELATED_ACCOUNTS", "Accounts Instagram suggests as related to a profile", Category.CONTEXT,
+         "PolarisProfileSuggestedUsersWithPreloadableQuery",
+         "PolarisProfileSuggestedUsersWithLazyQueryQuery"),
     keep("STORIES", "Story items of a profile (disabled by default)", Category.CONTEXT,
          api_name_regex=r"^PolarisStoriesV3ReelPage\w*Query$", enabled=False),
 ]
