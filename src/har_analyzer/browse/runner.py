@@ -3,13 +3,13 @@
 import json
 import logging
 import random
-import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..config import Paths
 from . import state as st
+from .keepawake import keep_awake
 from .lists import ListResult, StopRules, collect_list, randomized_target
 from .progress import Progress
 
@@ -22,8 +22,7 @@ class BrowseOptions:
     followers: int = 50                   # about this many followers per profile (0 = skip the list)
     following: int = 100
     limit: int | None = None               # targets taken from the file (after skipping finished ones)
-    max_profiles: int = 150                # hard cap per run
-    batch: int = 20                        # pause for saving the HAR after this many profiles
+    max_profiles: int = 150                # hard cap per run (0 = no cap)
     port: int = 2828
     geckodriver: str | None = None
     dry_run: bool = False                  # open profiles only, report state and counts
@@ -31,9 +30,9 @@ class BrowseOptions:
     settle_delay: tuple[float, float] = (2, 4)          # after the profile has loaded
     list_delay: tuple[float, float] = (2, 6)            # between the two lists
     profile_delay: tuple[float, float] = (0, 2)       # between profiles
-    break_delay: tuple[float, float] = (0, 0)       # after each batch
     load_timeout: float = 20
     base_url: str = "https://www.instagram.com"
+    keep_awake: bool = True                # stop Windows from sleeping during the run
 
 
 class Pacer:
@@ -125,33 +124,26 @@ def load_queue(path: Path, progress: Progress, limit: int | None) -> list[dict]:
     return queue[:limit] if limit else queue
 
 
-def batch_break(opts: BrowseOptions, pacer: Pacer, done: int) -> None:
-    started = pacer.clock()
-    seconds = pacer.rng.uniform(*opts.break_delay)
-    if sys.stdin.isatty():
-        input(f"\n{done} profiles visited. Save the HAR in Network Logger, clear its log, then press "
-              f"Enter (the break lasts at least {seconds / 60:.0f} min in total) ... ")
-    else:
-        log.info("%d profiles visited – save the HAR in Network Logger now", done)
-    remaining = seconds - (pacer.clock() - started)
-    if remaining > 0:
-        log.info("batch break: %.0f s", remaining)
-        pacer.sleep(remaining)
-
-
 def run(paths: Paths, opts: BrowseOptions, page=None, pacer: Pacer | None = None) -> int:
-    from . import driver as drv
-    from .page import InstagramPage
-
     pacer = pacer or Pacer()
     progress = Progress(paths.data / "browse_progress.json")
     queue = load_queue(opts.targets or paths.data / "targets.json", progress, opts.limit)
-    queue = queue[:opts.max_profiles]
+    if opts.max_profiles:
+        queue = queue[:opts.max_profiles]
     if not queue:
         log.info("no open targets – every target in the file is in %s", progress.path)
         return 0
     log.info("%d targets queued (followers ~%d, following ~%d per profile%s)", len(queue), opts.followers,
              opts.following, ", dry run" if opts.dry_run else "")
+
+    with keep_awake(opts.keep_awake):
+        return _run_queue(queue, opts, progress, pacer, page)
+
+
+def _run_queue(queue: list[dict], opts: BrowseOptions, progress: Progress, pacer: Pacer, page) -> int:
+    """Visit every target without stopping for input; only a blocking state ends the run early."""
+    from . import driver as drv
+    from .page import InstagramPage
 
     driver = None
     if page is None:
@@ -174,11 +166,7 @@ def run(paths: Paths, opts: BrowseOptions, page=None, pacer: Pacer | None = None
             if not opts.dry_run:
                 progress.record(target["user_id"], target["username"], record)
             log.info(_summary(target["username"], record))
-            if i == len(queue):
-                break
-            if i % opts.batch == 0:
-                batch_break(opts, pacer, i)
-            else:
+            if i < len(queue):
                 pacer.pause(opts.profile_delay, "next profile")
     except st.BrowseStop as e:
         log.error("STOPPED: %s", e)

@@ -93,12 +93,13 @@ so the command writes no HAR itself. Details: [BROWSER_AUTOMATION_PLAN.md](BROWS
 1. `pip install -e .[automation]` (Selenium; geckodriver is downloaded automatically).
 2. `har-analyzer targets --need follows --limit 100` lists users whose follow lists were never captured.
 3. Close Firefox Developer Edition, then start it with
-   `"C:\Program Files\Firefox Developer Editionirefox.exe" -marionette`. In `about:config`, set
+   `"C:\Program Files\Firefox Developer Edition\firefox.exe" -marionette`. In `about:config`, set
    `media.autoplay.default` to `5` to keep video out of the HAR. Start Network Logger.
 4. `har-analyzer browse --dry-run --limit 5` checks profile detection without opening lists. Then
    run `har-analyzer browse`. It works in its own tab; leave that tab alone and keep the window visible.
-5. Every 20 profiles (`--batch`) it waits for you to save and clear the Network Logger log, then
-   takes a 5-10 min break. Move the HAR files into `source/` and run `har-analyzer run-all`.
+5. It runs unattended: no prompts and no long breaks, only short pauses between steps and profiles.
+   Windows is kept awake (no sleep, display stays on) until the run ends; `--allow-sleep` turns
+   this off. Afterwards save the Network Logger HAR, move it into `source/` and run `har-analyzer run-all`.
 
 A list stops at about the target (`--followers` / `--following`, default 100), at the profile's
 count, at the "Vorschläge für dich" section, when nothing loads any more (large accounts show

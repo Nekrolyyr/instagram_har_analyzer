@@ -230,7 +230,7 @@ def test_collect_list_block_message_stops_run_and_closes_list():
 
 def fast_opts(**kw):
     return runner.BrowseOptions(settle_delay=(0, 0), list_delay=(0, 0), profile_delay=(0, 0),
-                                break_delay=(0, 0), load_timeout=2, **kw)
+                                load_timeout=2, keep_awake=False, **kw)
 
 
 def pacer():
@@ -305,3 +305,21 @@ def test_targets_need_follows(project):
     ids = [t["user_id"] for t in targets.build(project, limit=None, need="follows")["targets"]]
     assert FAN not in ids
     assert targets.build(project, limit=None)["need"] == "profile"
+
+
+# ---------------------------------------------------------------- keep awake
+
+def test_keep_awake_sets_and_releases_state(monkeypatch):
+    from har_analyzer.browse import keepawake
+
+    calls = []
+    monkeypatch.setattr(keepawake.sys, "platform", "win32")
+    monkeypatch.setattr(keepawake, "_set_state", lambda flags: calls.append(flags) or True)
+    with keepawake.keep_awake() as active:
+        assert active
+    assert calls == [keepawake.ES_CONTINUOUS | keepawake.ES_SYSTEM_REQUIRED | keepawake.ES_DISPLAY_REQUIRED,
+                     keepawake.ES_CONTINUOUS]
+    calls.clear()
+    with keepawake.keep_awake(enabled=False) as active:
+        assert not active
+    assert calls == []

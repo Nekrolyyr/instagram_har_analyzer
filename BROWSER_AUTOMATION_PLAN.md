@@ -1,5 +1,10 @@
 # Browser automation: plan
 
+**Update (2026-10-02):** `browse` now runs unattended: the batch pause with the manual HAR save
+and the 5-10 min breaks are gone (`--batch` removed), only short per-step pauses remain, and
+Windows is kept awake during the run (`SetThreadExecutionState`, `--allow-sleep` to disable).
+Sections 5 and 7 below describe the original, more cautious pacing.
+
 **Status (2026-10-02):** phase 1 implemented (`src/har_analyzer/browse/`, `har-analyzer browse`,
 `targets --need follows`, `tests/test_browse.py`). Smoke-tested against a local fake of the
 profile page and follow dialog in Firefox 158 through `--connect-existing`. Phase 0 against the
@@ -180,7 +185,7 @@ src/har_analyzer/browse/
     progress.py   data/browse_progress.json: user_id → {status, followers_seen, following_seen,
                   stop reasons, visited_at}
 cli.py            new command:  har-analyzer browse [--targets data/targets.json]
-                  [--followers 100] [--following 100] [--limit N] [--batch 20]
+                  [--followers 100] [--following 100] [--limit N] [--allow-sleep]
                   [--max-profiles 150] [--marionette-port 2828] [--dry-run]
 pyproject.toml    optional dependency group  automation = ["selenium>=4.20"]
 ```

@@ -75,9 +75,10 @@ def _browse(args, paths: Paths) -> None:
     from .browse.runner import BrowseOptions, run
 
     opts = BrowseOptions(targets=args.targets, followers=args.followers, following=args.following,
-                         limit=args.limit or None, max_profiles=args.max_profiles, batch=args.batch,
+                         limit=args.limit or None, max_profiles=args.max_profiles,
                          port=args.marionette_port, geckodriver=args.geckodriver,
-                         dry_run=args.dry_run, see_more=args.see_more)
+                         dry_run=args.dry_run, see_more=args.see_more,
+                         keep_awake=not args.allow_sleep)
     code = run(paths, opts)
     if code:
         raise SystemExit(code)
@@ -158,14 +159,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--following", type=int, default=100, metavar="N",
                    help="same for the following (\"gefolgt\") list (default: 100, 0 = skip)")
     p.add_argument("--limit", type=int, default=0, help="max. number of targets (0 = all)")
-    p.add_argument("--max-profiles", type=int, default=150, help="hard cap per run (default: 150)")
-    p.add_argument("--batch", type=int, default=20,
-                   help="pause to save the HAR and take a 5-10 min break after this many profiles (default: 20)")
+    p.add_argument("--max-profiles", type=int, default=150, help="hard cap per run (default: 150, 0 = no cap)")
     p.add_argument("--marionette-port", type=int, default=2828)
     p.add_argument("--geckodriver", help="path to geckodriver (default: downloaded by Selenium Manager)")
     p.add_argument("--dry-run", action="store_true", help="open the profiles only and report state and counts")
     p.add_argument("--see-more", action="store_true",
                    help="click a 'Mehr anzeigen' button when a follower list stops loading")
+    p.add_argument("--allow-sleep", action="store_true",
+                   help="let Windows sleep / turn off the display during the run (default: kept awake)")
     p.set_defaults(func=_browse)
 
     p = sub.add_parser("run-all", help="run ingest, filter and restructure")
