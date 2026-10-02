@@ -28,7 +28,7 @@ Or run the stages one by one:
 | `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
-| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--posts PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
+| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--posts PAGES] [--followers PAGES] [--following PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -74,7 +74,9 @@ profile (`profile_fetched = 0`) is missing. The collector fetches it from your l
 4. Run `targets` again for the next batch. Users fetched in the meantime drop out of the list.
 
 Per user it sends `PolarisProfilePageContentQuery` and, for visible accounts, one or more
-`PolarisProfilePostsQuery` pages. It waits 500 ms between users (`targets --delay-ms`, or the field in the panel) and takes a long break every
+`PolarisProfilePostsQuery` pages plus follower and following list pages
+(`/api/v1/friendships/{id}/followers|following/`, 12 users each; `targets --followers N --following N`,
+default 1, or the "pages per user" fields in the panel). It waits 500 ms between users (`targets --delay-ms`, or the field in the panel) and takes a long break every
 100 users. It stops immediately on a rate limit, a checkpoint or a logout. The HAR files it writes
 contain no session tokens. Automated requests go against Instagram's terms of use and can get the
 account blocked, so keep the runs small. If a query starts failing, record a new manual `_USER`

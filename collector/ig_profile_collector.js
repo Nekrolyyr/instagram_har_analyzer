@@ -7,7 +7,13 @@
  *   2. "Test 1"    – fetch only the first open target (no waiting)
  *   3. "Start"     – work through the targets in score order
  *   4. "Save HAR"  – download what has been collected so far (also done automatically)
+ *   "Open 100 tabs" (click twice) opens the profile pages of the next 100 open targets, one tab
+ *   each (needs pop-ups allowed for www.instagram.com); "↺" goes back one batch.
  * Move the downloaded *_USER-collector.har files into source/ and run `har-analyzer run-all`.
+ *
+ * Per user: the profile (GraphQL), posts pages (GraphQL) and follower / following list pages
+ * (REST GET /api/v1/friendships/{id}/followers|following/), each only for visible accounts and
+ * as many pages as targets.json (or the panel) says.
  *
  * The requests are same-origin fetch() calls from this tab, so the browser adds the session
  * cookies. The written HAR contains only what the analyzer reads: URL, friendly name, doc_id,
@@ -43,6 +49,9 @@
     running: false,
     paused: false,
     stopRequested: false,
+    tabCursor: 0,          // index into config.targets where the next "Open tabs" batch starts
+    tabHistory: [],        // start indices of the batches opened so far (for "↺")
+    tabArmed: null,        // timer while the "Open tabs" button waits for the second click
     req: 0,
     stats: { users: 0, requests: 0, errors: 0, saved: 0 },
   };
@@ -216,22 +225,23 @@
     }).toString();
   }
 
-  function recordEntry(url, query, variables, started, elapsed, resp, text) {
-    const postText = harPostText(query, variables);
+  // `postText` is null for GET requests (REST follow lists).
+  function recordEntry(method, url, friendlyName, postText, started, elapsed, resp, text) {
+    const request = {
+      method,
+      url,
+      httpVersion: "HTTP/2",
+      headers: friendlyName ? [{ name: "X-FB-Friendly-Name", value: friendlyName }] : [],
+      cookies: [{ name: "ds_user_id", value: cookie("ds_user_id") || "" }],
+      queryString: [...new URL(url).searchParams].map(([name, value]) => ({ name, value })),
+      headersSize: -1,
+      bodySize: postText ? postText.length : 0,
+    };
+    if (postText) request.postData = { mimeType: "application/x-www-form-urlencoded", text: postText };
     state.entries.push({
       startedDateTime: started.toISOString(),
       time: elapsed,
-      request: {
-        method: "POST",
-        url,
-        httpVersion: "HTTP/2",
-        headers: [{ name: "X-FB-Friendly-Name", value: query.friendly_name }],
-        cookies: [{ name: "ds_user_id", value: cookie("ds_user_id") || "" }],
-        queryString: [],
-        postData: { mimeType: "application/x-www-form-urlencoded", text: postText },
-        headersSize: -1,
-        bodySize: postText.length,
-      },
+      request,
       response: {
         status: resp.status,
         statusText: resp.statusText,
@@ -270,13 +280,49 @@
     return "ok";
   }
 
+  // Send a request (rebuilt by `makeRequest()` on every attempt), handle retries and record it.
+  // `makeRequest` returns { url, init, friendlyName, postText }.
+  async function send(name, makeRequest) {
+    let authRetried = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (state.stopRequested) throw stop("user");
+      const r = makeRequest();
+      const started = new Date();
+      const resp = await fetch(r.url, { credentials: "include", ...r.init });
+      const text = await resp.text();
+      const elapsed = Date.now() - started.getTime();
+      state.stats.requests += 1;
+      const body = parseBody(text);
+      const v = verdict(resp, text, body);
+      if (v === "ok") {
+        recordEntry(r.init.method, r.url, r.friendlyName, r.postText, started, elapsed, resp, text);
+        if (!body || body.errors || body.status === "fail") {
+          state.stats.errors += 1;
+          log(`${name}: response with errors – ${text.slice(0, 200)}`);
+        }
+        return body;
+      }
+      if (v === "retry_auth") {
+        if (authRetried) throw stop("auth");
+        authRetried = true;
+        log(`${name}: HTTP ${resp.status}, refreshing session tokens`);
+        await refreshSession();
+        continue;
+      }
+      const wait = 30000 * 2 ** attempt;
+      log(`${name}: HTTP ${resp.status}, retrying in ${wait / 1000} s`);
+      await sleepUntil(wait, "server error, waiting");
+    }
+    state.stats.errors += 1;
+    return null;
+  }
+
+  // GraphQL query from targets.json.
   async function call(key, values) {
     const query = state.config.queries[key];
     const variables = substitute(query.variables, values);
     const url = "https://www.instagram.com" + query.path;
-    let authRetried = false;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      if (state.stopRequested) throw stop("user");
+    return send(query.friendly_name, () => {
       const headers = {
         "Content-Type": "application/x-www-form-urlencoded",
         "X-FB-Friendly-Name": query.friendly_name,
@@ -289,52 +335,52 @@
       if (headers["X-Root-Field-Name"] && state.session.bloks_version) {
         headers["X-BLOKS-VERSION-ID"] = state.session.bloks_version;
       }
-      const started = new Date();
-      const resp = await fetch(url, { method: "POST", credentials: "include", headers, body: formBody(query, variables) });
-      const text = await resp.text();
-      const elapsed = Date.now() - started.getTime();
-      state.stats.requests += 1;
-      const body = parseBody(text);
-      const v = verdict(resp, text, body);
-      if (v === "ok") {
-        recordEntry(url, query, variables, started, elapsed, resp, text);
-        if (!body || body.errors) {
-          state.stats.errors += 1;
-          log(`${query.friendly_name}: response with errors – ${text.slice(0, 200)}`);
-        }
-        return body;
+      return {
+        url,
+        init: { method: "POST", headers, body: formBody(query, variables) },
+        friendlyName: query.friendly_name,
+        postText: harPostText(query, variables),
+      };
+    });
+  }
+
+  // REST GET under /api/v1/ (follower / following lists), with the headers the web app sends.
+  async function restGet(path, params) {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined) qs.append(k, v);
+    const url = `https://www.instagram.com${path}?${qs}`;
+    return send(path, () => {
+      let claim = null;
+      try {
+        claim = sessionStorage.getItem("www-claim-v2");
+      } catch (e) {
+        /* not readable – send "0" like a fresh tab */
       }
-      if (v === "retry_auth") {
-        if (authRetried) throw stop("auth");
-        authRetried = true;
-        log(`${query.friendly_name}: HTTP ${resp.status}, refreshing session tokens`);
-        await refreshSession();
-        continue;
-      }
-      const wait = 30000 * 2 ** attempt;
-      log(`${query.friendly_name}: HTTP ${resp.status}, retrying in ${wait / 1000} s`);
-      await sleepUntil(wait, "server error, waiting");
-    }
-    state.stats.errors += 1;
-    return null;
+      return {
+        url,
+        init: {
+          method: "GET",
+          headers: {
+            "X-CSRFToken": cookie("csrftoken") || "",
+            "X-IG-App-ID": state.session.app_id || state.config.options.app_id,
+            "X-ASBD-ID": state.config.options.asbd_id,
+            "X-IG-WWW-Claim": claim || "0",
+            "X-Requested-With": "XMLHttpRequest",
+          },
+        },
+        friendlyName: null,
+        postText: null,
+      };
+    });
   }
 
   // ------------------------------------------------------------------ per user
 
-  async function collectUser(target) {
+  async function collectPosts(username, maxPages) {
     const options = state.config.options;
-    const profile = await call("profile", { "{user_id}": target.user_id });
-    const user = profile && profile.data && profile.data.user;
-    if (!user) return "no profile returned (deleted, blocked or unavailable)";
-    const username = user.username || target.username;
-    const following = user.friendship_status && user.friendship_status.following;
-    if (!(options.posts_pages > 0)) return "profile";
-    if (user.is_private && !following) return "profile (private)";
-    if (user.media_count === 0) return "profile (no posts)";
-
     let page = await call("posts", { "{username}": username });
     let pages = 1;
-    while (pages < options.posts_pages) {
+    while (pages < maxPages) {
       const conn = page && page.data && page.data.xdt_api__v1__feed__user_timeline_graphql_connection;
       const info = conn && conn.page_info;
       if (!info || !info.has_next_page || !info.end_cursor) break;
@@ -343,11 +389,154 @@
       page = await call("posts_next", { "{username}": username, "{after}": info.end_cursor });
       pages += 1;
     }
-    return `profile + ${pages} posts page(s)`;
+    return `${pages} posts page(s)`;
+  }
+
+  // kind = "followers" | "following"; same requests as the web app's list dialog.
+  async function collectFollowList(kind, userId, username, maxPages) {
+    const options = state.config.options;
+    const path = `/api/v1/friendships/${userId}/${kind}/`;
+    const extra = kind === "followers" ? { search_surface: "follow_list_page" } : {};
+    let maxId = null;
+    let pages = 0;
+    let users = 0;
+    while (pages < maxPages) {
+      if (pages > 0) {
+        await sleepUntil(randomIn(options.page_delay_ms), `@${username}: next ${kind} page`);
+        if (state.stopRequested) break;
+      }
+      const page = await restGet(path, { count: options.follow_count || 12, max_id: maxId, ...extra });
+      pages += 1;
+      users += ((page && page.users) || []).length;
+      maxId = page && page.next_max_id;
+      if (!maxId || page.has_more === false) break;
+    }
+    return `${users} ${kind}`;
+  }
+
+  async function collectUser(target) {
+    const options = state.config.options;
+    const profile = await call("profile", { "{user_id}": target.user_id });
+    const user = profile && profile.data && profile.data.user;
+    if (!user) return "no profile returned (deleted, blocked or unavailable)";
+    const userId = user.id || user.pk || target.user_id;
+    const username = user.username || target.username;
+    const following = user.friendship_status && user.friendship_status.following;
+    const postsPages = options.posts_pages || 0;
+    const followersPages = options.followers_pages || 0;
+    const followingPages = options.following_pages || 0;
+    if (!(postsPages > 0 || followersPages > 0 || followingPages > 0)) return "profile";
+    if (user.is_private && !following) return "profile (private)";
+
+    // Each step: [enabled, pause first, run]. Posts follow the profile right away (as in the web
+    // app); a follow list is opened only after a page pause.
+    const steps = [
+      [postsPages > 0 && user.media_count !== 0, false, () => collectPosts(username, postsPages)],
+      [followersPages > 0 && user.follower_count !== 0, true,
+        () => collectFollowList("followers", userId, username, followersPages)],
+      [followingPages > 0 && user.following_count !== 0, true,
+        () => collectFollowList("following", userId, username, followingPages)],
+    ];
+    const parts = ["profile"];
+    for (const [enabled, pause, run] of steps) {
+      if (!enabled) continue;
+      if (pause) await sleepUntil(randomIn(options.page_delay_ms), `@${username}: opening list`);
+      if (state.stopRequested) break;
+      parts.push(await run());
+    }
+    return parts.join(" + ");
   }
 
   function openTargets() {
     return state.config.targets.filter((t) => !state.done.has(t.user_id) && !state.pendingDone.includes(t.user_id));
+  }
+
+  // Open the profile pages of the next TAB_BATCH targets (score order, already collected ones
+  // skipped), one tab each. The tabs are opened by clicking <a target="_blank"> links inside a
+  // closed shadow root: this avoids window.open / confirm (the page's scripts may replace them)
+  // and Instagram's own link router. Firefox opens more than one tab per click only when
+  // pop-ups are allowed for www.instagram.com. The first click arms the button, the second opens.
+  const TAB_BATCH = 100;
+  const TAB_ARM_MS = 6000;
+  let linkRoot = null;
+
+  const isNative = (f) => typeof f === "function" && /\[native code\]/.test(Function.prototype.toString.call(f));
+
+  function openInNewTab(url) {
+    if (!linkRoot) {
+      const host = el("span", "position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden");
+      ui.panel.appendChild(host);
+      linkRoot = host.attachShadow({ mode: "closed" });
+    }
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.addEventListener("click", (e) => e.stopPropagation());  // keep it away from page handlers
+    linkRoot.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function nextTabBatch() {
+    const targets = state.config.targets;
+    const isOpen = (t) => !state.done.has(t.user_id) && !state.pendingDone.includes(t.user_id);
+    const batch = [];
+    let end = state.tabCursor;
+    while (end < targets.length && batch.length < TAB_BATCH) {
+      if (isOpen(targets[end])) batch.push(targets[end]);
+      end += 1;
+    }
+    return { batch, end };
+  }
+
+  function openTabBatch() {
+    if (!state.config) {
+      setStatus("pick data/targets.json first");
+      return;
+    }
+    const { batch, end } = nextTabBatch();
+    if (!batch.length) {
+      log("all targets have been opened – use ↺ to go back a batch");
+      return;
+    }
+    if (!state.tabArmed) {
+      state.tabArmed = setTimeout(disarmTabButton, TAB_ARM_MS);
+      ui.tabs.textContent = `Click again: open ${batch.length} tabs (#${state.tabCursor + 1}–${end})`;
+      ui.tabs.style.background = "#fd8";
+      return;
+    }
+    disarmTabButton();
+    for (const t of batch) openInNewTab(`https://www.instagram.com/${encodeURIComponent(t.username)}/`);
+    state.tabHistory.push(state.tabCursor);
+    state.tabCursor = end;
+    log(`requested ${batch.length} profile tabs (targets up to #${end} of ${state.config.targets.length}). ` +
+        "If none or only one opened: allow pop-ups for www.instagram.com and use ↺ to repeat the batch.");
+    for (const name of ["open", "confirm"]) {
+      if (!isNative(window[name])) log(`note: the page has replaced window.${name} (not used here)`);
+    }
+    updateTabButton();
+  }
+
+  function disarmTabButton() {
+    clearTimeout(state.tabArmed);
+    state.tabArmed = null;
+    updateTabButton();
+  }
+
+  function previousTabBatch() {
+    if (!state.tabHistory.length) return;
+    state.tabCursor = state.tabHistory.pop();
+    disarmTabButton();
+    log(`next tab batch starts again at #${state.tabCursor + 1}`);
+  }
+
+  function updateTabButton() {
+    const total = state.config ? state.config.targets.length : 0;
+    ui.tabs.textContent = `Open ${TAB_BATCH} tabs`;
+    ui.tabs.style.background = "";
+    ui.tabsBack.disabled = !state.tabHistory.length;
+    ui.tabsInfo.textContent = total ? ` next from #${Math.min(state.tabCursor + 1, total)} of ${total}` : "";
   }
 
   async function run(limit) {
@@ -478,6 +667,12 @@
     ui.delay.value = d ? (d[0] === d[1] ? String(d[0]) : `${d[0]}-${d[1]}`) : "";
   }
 
+  function showPages() {
+    for (const [key, input] of Object.entries(ui.pages)) {
+      input.value = state.config ? String(state.config.options[key] || 0) : "";
+    }
+  }
+
   function updateButtons() {
     ui.start.disabled = ui.test.disabled = state.running;
     ui.pause.disabled = ui.stop.disabled = !state.running;
@@ -485,7 +680,7 @@
   }
 
   function buildPanel() {
-    const panel = el("div",
+    const panel = ui.panel = el("div",
       "position:fixed;top:8px;right:8px;z-index:2147483647;width:420px;background:#fff;color:#111;" +
       "border:1px solid #888;border-radius:6px;padding:8px;font:12px sans-serif;box-shadow:0 2px 8px #0005");
     panel.appendChild(el("div", "font-weight:bold;margin-bottom:4px", "har-analyzer profile collector"));
@@ -500,7 +695,11 @@
         const config = JSON.parse(await f.text());
         if (!config.queries || !Array.isArray(config.targets)) throw new Error("not a targets.json");
         state.config = config;
+        state.tabCursor = 0;
+        state.tabHistory = [];
         showDelay();
+        showPages();
+        updateTabButton();
         log(`loaded ${config.targets.length} targets (generated ${config.generated_at})`);
         const viewer = cookie("ds_user_id");
         if (config.viewer_ids && config.viewer_ids.length && !config.viewer_ids.includes(viewer)) {
@@ -542,6 +741,14 @@
     [ui.test, ui.start, ui.pause, ui.stop, save, reset, close].forEach((b) => row.appendChild(b));
     panel.appendChild(row);
 
+    const tabRow = el("div", "margin-top:2px");
+    ui.tabs = button(`Open ${TAB_BATCH} tabs`, openTabBatch);
+    ui.tabsBack = button("↺", previousTabBatch);
+    ui.tabsBack.title = "go back one batch (e.g. after the browser blocked the tabs)";
+    ui.tabsInfo = el("span", "color:#444");
+    tabRow.append(ui.tabs, ui.tabsBack, ui.tabsInfo);
+    panel.appendChild(tabRow);
+
     const delayRow = el("div", "margin-top:4px", "pause between users (ms): ");
     ui.delay = el("input", "width:110px;font:12px monospace");
     ui.delay.placeholder = "500 or 500-2000";
@@ -561,6 +768,27 @@
     delayRow.appendChild(ui.delay);
     panel.appendChild(delayRow);
 
+    const pagesRow = el("div", "margin-top:4px", "pages per user: ");
+    ui.pages = {};
+    for (const [key, label] of [["posts_pages", "posts"], ["followers_pages", "followers"],
+                                ["following_pages", "following"]]) {
+      const input = el("input", "width:36px;font:12px monospace");
+      input.type = "number";
+      input.min = "0";
+      input.title = `${label} pages (${label === "posts" ? "12 posts" : "12 users"} each) per visible profile; 0 = none`;
+      input.addEventListener("change", () => {
+        const n = Number(input.value);
+        if (state.config && Number.isInteger(n) && n >= 0) {
+          state.config.options[key] = n;
+          log(`${label} pages per user set to ${n}`);
+        }
+        showPages();
+      });
+      ui.pages[key] = input;
+      pagesRow.append(` ${label} `, input);
+    }
+    panel.appendChild(pagesRow);
+
     ui.status = el("div", "margin-top:4px;font-weight:bold", "pick data/targets.json");
     ui.stats = el("div", "margin-top:2px;color:#444");
     ui.log = el("pre", "margin:4px 0 0;max-height:180px;overflow:auto;white-space:pre-wrap;font:11px monospace;background:#f4f4f4;padding:4px");
@@ -568,6 +796,7 @@
     document.body.appendChild(panel);
     updateButtons();
     updateStats();
+    updateTabButton();
   }
 
   buildPanel();

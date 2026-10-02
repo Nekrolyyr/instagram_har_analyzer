@@ -3,7 +3,9 @@
 Selects users whose full profile was never captured (``users.profile_fetched = 0``), ranks
 them by how often they appear in the dataset, and adds request templates (``doc_id``, path and
 variables) taken from the newest captured frame of each query. The collector fills in the
-placeholders and records the calls as a HAR file for ``har-analyzer ingest``.
+placeholders and records the calls as a HAR file for ``har-analyzer ingest``. Follower and
+following lists are plain REST calls (``/api/v1/friendships/{id}/followers|following/``); the
+collector builds them itself, only their page counts are options here.
 """
 
 import json
@@ -74,7 +76,8 @@ ORDER BY score DESC, u.user_id
 
 DEFAULT_OPTIONS = {
     "delay_ms": [500, 500],           # pause between two users (random between min and max)
-    "page_delay_ms": [2000, 5000],    # pause between two posts pages of the same user
+    "page_delay_ms": [2000, 5000],    # pause between two posts / follow list pages of the same user
+    "follow_count": 12,               # users per follower / following page (the web app uses 12)
     "batch_size": 100,                # save a HAR chunk and take a long break after this many users
     "batch_pause_ms": [300000, 600000],
     "app_id": "936619743392459",
@@ -149,13 +152,15 @@ def select_targets(paths: Paths, limit: int | None = None, min_score: int = 1,
 
 
 def build(paths: Paths, limit: int | None = 300, min_score: int = 1, include_private: bool = True,
-          posts_pages: int = 1, delay_ms: list[int] | None = None) -> dict:
+          posts_pages: int = 1, followers_pages: int = 1, following_pages: int = 1,
+          delay_ms: list[int] | None = None) -> dict:
     excluded = viewer_ids(paths)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "viewer_ids": sorted(excluded),
         "queries": query_templates(paths),
         "options": {**DEFAULT_OPTIONS, "posts_pages": posts_pages,
+                    "followers_pages": followers_pages, "following_pages": following_pages,
                     "delay_ms": delay_ms or DEFAULT_OPTIONS["delay_ms"]},
         "targets": select_targets(paths, limit, min_score, include_private, excluded),
     }

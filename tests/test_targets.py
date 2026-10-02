@@ -73,3 +73,34 @@ def test_minimal_profile_har_marks_profile_fetched(project):
                        (FAN,)).fetchone()
     assert tuple(row) == (1, 9, "fan bio")
     assert FAN not in [t["user_id"] for t in targets.build(project, limit=None)["targets"]]
+
+
+def test_follow_list_options(project):
+    build_dataset(project)
+    options = targets.build(project, followers_pages=2, following_pages=0)["options"]
+    assert (options["followers_pages"], options["following_pages"], options["follow_count"]) == (2, 0, 12)
+
+
+def test_minimal_follow_list_har_adds_follows(project):
+    """HAR format contract for the collector's REST GET entries (follower / following lists)."""
+    build_dataset(project)
+
+    def entry(kind, users, query):
+        e = _entry("GET", f"https://www.instagram.com/api/v1/friendships/{FAN}/{kind}/?{query}",
+                   {"users": users, "next_max_id": "12", "has_more": True, "status": "ok"},
+                   VIEWER, "2026-10-01T12:00:00.000Z", False)
+        e["request"] = {"method": "GET", "url": e["request"]["url"], "headers": [],
+                        "cookies": [{"name": "ds_user_id", "value": VIEWER}], "queryString": []}
+        return e
+
+    write_har(project.source / "y_USER-collector.har", [
+        entry("followers", [user("100000000010", "follower_one")],
+              "count=12&search_surface=follow_list_page"),
+        entry("following", [user("100000000011", "followee_one")], "count=12&max_id=12"),
+    ])
+    build_dataset(project)
+
+    conn = connect(project.dataset_db)
+    edges = set(conn.execute("SELECT follower_id, followee_id FROM follows").fetchall())
+    assert ("100000000010", FAN) in {tuple(r) for r in edges}
+    assert (FAN, "100000000011") in {tuple(r) for r in edges}

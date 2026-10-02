@@ -67,6 +67,7 @@ def _targets(args, paths: Paths) -> None:
 
     targets.run(paths, out=args.out, limit=args.limit or None, min_score=args.min_score,
                 include_private=not args.skip_private, posts_pages=args.posts,
+                followers_pages=args.followers, following_pages=args.following,
                 delay_ms=args.delay_ms)
 
 
@@ -124,6 +125,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--skip-private", action="store_true", help="leave out accounts known to be private")
     p.add_argument("--posts", type=int, default=1, metavar="PAGES",
                    help="posts pages (12 each) to fetch per public profile (default: 1, 0 = none)")
+    p.add_argument("--followers", type=int, default=1, metavar="PAGES",
+                   help="follower list pages (12 users each) per visible profile (default: 1, 0 = none)")
+    p.add_argument("--following", type=int, default=1, metavar="PAGES",
+                   help="following list pages (12 users each) per visible profile (default: 1, 0 = none)")
     p.add_argument("--delay-ms", type=_delay_range, metavar="MS[-MAX]",
                    help="pause between two users in ms, fixed or a random range like 500-2000 "
                         "(default: 500; can also be changed in the collector panel)")
