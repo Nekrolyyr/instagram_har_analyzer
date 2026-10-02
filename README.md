@@ -28,7 +28,7 @@ Or run the stages one by one:
 | `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
-| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--posts PAGES] [--followers PAGES] [--following PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
+| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -82,6 +82,32 @@ contain no session tokens. Automated requests go against Instagram's terms of us
 account blocked, so keep the runs small. If a query starts failing, record a new manual `_USER`
 capture, ingest it and run `targets` again to pick up the new `doc_id`s. Details are in
 [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md).
+
+## Follow lists via browser automation
+
+`har-analyzer browse` drives your running Firefox Developer Edition. For each target it opens
+the profile, opens the follower list and scrolls it until about 100 users have been seen, closes
+it, and does the same for the "gefolgt" list. The **Network Logger** extension records everything,
+so the command writes no HAR itself. Details: [BROWSER_AUTOMATION_PLAN.md](BROWSER_AUTOMATION_PLAN.md).
+
+1. `pip install -e .[automation]` (Selenium; geckodriver is downloaded automatically).
+2. `har-analyzer targets --need follows --limit 100` lists users whose follow lists were never captured.
+3. Close Firefox Developer Edition, then start it with
+   `"C:\Program Files\Firefox Developer Editionirefox.exe" -marionette`. In `about:config`, set
+   `media.autoplay.default` to `5` to keep video out of the HAR. Start Network Logger.
+4. `har-analyzer browse --dry-run --limit 5` checks profile detection without opening lists. Then
+   run `har-analyzer browse`. It works in its own tab; leave that tab alone and keep the window visible.
+5. Every 20 profiles (`--batch`) it waits for you to save and clear the Network Logger log, then
+   takes a 5-10 min break. Move the HAR files into `source/` and run `har-analyzer run-all`.
+
+A list stops at about the target (`--followers` / `--following`, default 100), at the profile's
+count, at the "Vorschläge für dich" section, when nothing loads any more (large accounts show
+only part of their list) or after 40 scroll steps / 3 minutes. Private and missing profiles are
+skipped. A logout, checkpoint or "Versuche es später noch einmal" message stops the run.
+`data/browse_progress.json` records every visited profile with its counts and stop reasons;
+profiles marked done, private or not found are not visited again (delete the file to start over).
+The command does not close Firefox. Firefox reports itself as automated while Marionette is on,
+and automated browsing goes against Instagram's terms of use, so keep runs small.
 
 ## Dataset (`data/03_dataset.sqlite`)
 

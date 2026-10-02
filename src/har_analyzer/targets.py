@@ -1,6 +1,7 @@
 """Target list for the in-browser profile collector (``collector/ig_profile_collector.js``).
 
-Selects users whose full profile was never captured (``users.profile_fetched = 0``), ranks
+Selects users whose full profile was never captured (``users.profile_fetched = 0``) – or, with
+``need="follows"``, users whose follower / following lists were never captured – ranks
 them by how often they appear in the dataset, and adds request templates (``doc_id``, path and
 variables) taken from the newest captured frame of each query. The collector fills in the
 placeholders and records the calls as a HAR file for ``har-analyzer ingest``. Follower and
@@ -68,11 +69,21 @@ WITH appearances(user_id, weight) AS (
 )
 SELECT u.user_id, u.username, u.is_private, COALESCE(SUM(a.weight), 0) AS score
 FROM users u LEFT JOIN appearances a ON a.user_id = u.user_id
-WHERE u.profile_fetched = 0 AND u.username IS NOT NULL
+WHERE {need} AND u.username IS NOT NULL
 GROUP BY u.user_id
 HAVING score >= ?
 ORDER BY score DESC, u.user_id
 """
+
+# Which users a target list is for: a missing profile (console collector) or missing follow lists
+# (``har-analyzer browse``). A list counts as captured once a follows row came from it.
+NEED_SQL = {
+    "profile": "u.profile_fetched = 0",
+    "follows": """NOT EXISTS (SELECT 1 FROM follows f
+                        WHERE (f.followee_id = u.user_id AND f.source = 'followers_list')
+                           OR (f.follower_id = u.user_id AND f.source = 'following_list'))
+              AND NOT (COALESCE(u.follower_count, 1) = 0 AND COALESCE(u.following_count, 1) = 0)""",
+}
 
 DEFAULT_OPTIONS = {
     "delay_ms": [500, 500],           # pause between two users (random between min and max)
@@ -137,10 +148,11 @@ def viewer_ids(paths: Paths) -> set[str]:
 
 
 def select_targets(paths: Paths, limit: int | None = None, min_score: int = 1,
-                   include_private: bool = True, excluded: set[str] = frozenset()) -> list[dict]:
+                   include_private: bool = True, excluded: set[str] = frozenset(),
+                   need: str = "profile") -> list[dict]:
     conn = connect(paths.dataset_db)
     targets = []
-    for row in conn.execute(SCORE_SQL, (min_score,)):
+    for row in conn.execute(SCORE_SQL.format(need=NEED_SQL[need]), (min_score,)):
         if row["user_id"] in excluded or (row["is_private"] and not include_private):
             continue
         targets.append({"user_id": row["user_id"], "username": row["username"],
@@ -153,16 +165,17 @@ def select_targets(paths: Paths, limit: int | None = None, min_score: int = 1,
 
 def build(paths: Paths, limit: int | None = 300, min_score: int = 1, include_private: bool = True,
           posts_pages: int = 1, followers_pages: int = 1, following_pages: int = 1,
-          delay_ms: list[int] | None = None) -> dict:
+          delay_ms: list[int] | None = None, need: str = "profile") -> dict:
     excluded = viewer_ids(paths)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "need": need,
         "viewer_ids": sorted(excluded),
         "queries": query_templates(paths),
         "options": {**DEFAULT_OPTIONS, "posts_pages": posts_pages,
                     "followers_pages": followers_pages, "following_pages": following_pages,
                     "delay_ms": delay_ms or DEFAULT_OPTIONS["delay_ms"]},
-        "targets": select_targets(paths, limit, min_score, include_private, excluded),
+        "targets": select_targets(paths, limit, min_score, include_private, excluded, need),
     }
 
 
@@ -176,6 +189,6 @@ def run(paths: Paths, out: Path | None = None, **kwargs) -> Path:
     conn = connect(paths.dataset_db)
     missing = conn.execute("SELECT COUNT(*) FROM users WHERE profile_fetched = 0").fetchone()[0]
     conn.close()
-    log.info("%d targets written to %s (%d users without a full profile in total)",
-             len(doc["targets"]), out, missing)
+    log.info("%d targets written to %s (need: %s; %d users without a full profile in total)",
+             len(doc["targets"]), out, doc["need"], missing)
     return out

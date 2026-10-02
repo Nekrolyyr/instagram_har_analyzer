@@ -11,6 +11,7 @@ dependencies = ["ijson>=3.2"]
 
 [project.optional-dependencies]
 export = ["pyarrow>=14", "networkx>=3"]
+automation = ["selenium>=4.20"]
 dev = ["pytest>=8"]
 
 [project.scripts]

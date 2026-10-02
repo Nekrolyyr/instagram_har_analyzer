@@ -12,9 +12,7 @@ RULES: list[Rule] = [
     drop("HOME_FEED", "Home timeline: posts of other users",
          "PolarisFeedTimelineRootV2Query", "PolarisFeedRootPaginationCachedQuery_subscribe",
          category=Category.CONTEXT),
-    drop("RELATED_ACCOUNTS", "Accounts Instagram suggests as related to a profile",
-         "PolarisProfileSuggestedUsersWithPreloadableQuery",
-         "PolarisProfileSuggestedUsersWithLazyQueryQuery", category=Category.CONTEXT),
+    keep("RELATED_ACCOUNTS", "Accounts Instagram suggests as related to a profile", category=Category.CONTEXT),
     keep("STORIES", "Story items of a profile (disabled by default)", Category.CONTEXT,
          api_name_regex=r"^PolarisStoriesV3ReelPage\w*Query$", enabled=False),
 ]

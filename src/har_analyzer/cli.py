@@ -68,7 +68,19 @@ def _targets(args, paths: Paths) -> None:
     targets.run(paths, out=args.out, limit=args.limit or None, min_score=args.min_score,
                 include_private=not args.skip_private, posts_pages=args.posts,
                 followers_pages=args.followers, following_pages=args.following,
-                delay_ms=args.delay_ms)
+                delay_ms=args.delay_ms, need=args.need)
+
+
+def _browse(args, paths: Paths) -> None:
+    from .browse.runner import BrowseOptions, run
+
+    opts = BrowseOptions(targets=args.targets, followers=args.followers, following=args.following,
+                         limit=args.limit or None, max_profiles=args.max_profiles, batch=args.batch,
+                         port=args.marionette_port, geckodriver=args.geckodriver,
+                         dry_run=args.dry_run, see_more=args.see_more)
+    code = run(paths, opts)
+    if code:
+        raise SystemExit(code)
 
 
 def _run_all(args, paths: Paths) -> None:
@@ -132,8 +144,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--delay-ms", type=_delay_range, metavar="MS[-MAX]",
                    help="pause between two users in ms, fixed or a random range like 500-2000 "
                         "(default: 500; can also be changed in the collector panel)")
+    p.add_argument("--need", choices=["profile", "follows"], default="profile",
+                   help="profile: users without a full profile (console collector, default); "
+                        "follows: users whose follower/following lists were never captured (browse)")
     p.add_argument("--out", type=Path, help="output file (default: data/targets.json)")
     p.set_defaults(func=_targets)
+
+    p = sub.add_parser("browse", help="open targets.json profiles and their follow lists in the running "
+                                      "Firefox (started with -marionette); Network Logger records the HAR")
+    p.add_argument("--targets", type=Path, help="target file (default: data/targets.json)")
+    p.add_argument("--followers", type=int, default=100, metavar="N",
+                   help="scroll the follower list until about N users were seen (default: 100, 0 = skip)")
+    p.add_argument("--following", type=int, default=100, metavar="N",
+                   help="same for the following (\"gefolgt\") list (default: 100, 0 = skip)")
+    p.add_argument("--limit", type=int, default=0, help="max. number of targets (0 = all)")
+    p.add_argument("--max-profiles", type=int, default=150, help="hard cap per run (default: 150)")
+    p.add_argument("--batch", type=int, default=20,
+                   help="pause to save the HAR and take a 5-10 min break after this many profiles (default: 20)")
+    p.add_argument("--marionette-port", type=int, default=2828)
+    p.add_argument("--geckodriver", help="path to geckodriver (default: downloaded by Selenium Manager)")
+    p.add_argument("--dry-run", action="store_true", help="open the profiles only and report state and counts")
+    p.add_argument("--see-more", action="store_true",
+                   help="click a 'Mehr anzeigen' button when a follower list stops loading")
+    p.set_defaults(func=_browse)
 
     p = sub.add_parser("run-all", help="run ingest, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
