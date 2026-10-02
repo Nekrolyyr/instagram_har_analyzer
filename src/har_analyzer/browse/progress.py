@@ -5,8 +5,10 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Statuses that are not retried in later runs ("error" is).
-FINISHED = frozenset({"done", "private", "not_found"})
+# Statuses that are not retried in later runs ("error" is, until it becomes "failed").
+FINISHED = frozenset({"done", "private", "not_found", "failed"})
+# A profile that ends with an error this many times is marked "failed" and not visited again.
+MAX_ATTEMPTS = 2
 
 
 class Progress:
@@ -20,7 +22,12 @@ class Progress:
         return self.users.get(user_id, {}).get("status") in FINISHED
 
     def record(self, user_id: str, username: str, result: dict) -> None:
-        self.users[user_id] = {"username": username, **result,
+        previous = self.users.get(user_id, {})
+        # Records written before attempts were counted: an existing error was one attempt.
+        attempts = previous.get("attempts", 1 if previous.get("status") == "error" else 0) + 1
+        if result.get("status") == "error" and attempts >= MAX_ATTEMPTS:
+            result = {**result, "status": "failed"}
+        self.users[user_id] = {"username": username, **result, "attempts": attempts,
                                "visited_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         self.save()
 

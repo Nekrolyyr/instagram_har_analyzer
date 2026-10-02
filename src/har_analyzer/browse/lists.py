@@ -1,13 +1,18 @@
 """Scroll a follower / following dialog until enough users have been seen (plan section 4.2)."""
 
+import logging
 import random
 from dataclasses import dataclass, field
 
 from .state import BLOCKED, BrowseStop, url_state
 
+log = logging.getLogger(__name__)
+
 # Stop reasons, in the order the rules are checked.
 TARGET, COUNT, END, STALL, CAP_STEPS, CAP_TIME = "target", "count", "end", "stall", "cap_steps", "cap_time"
-NOT_OPENED, CLOSED = "not_opened", "closed"
+NOT_OPENED, CLOSED, ERROR = "not_opened", "closed", "error"
+# Consecutive failing steps (e.g. stale elements while the list re-renders) before giving up on a list.
+MAX_STEP_ERRORS = 3
 
 
 @dataclass(frozen=True)
@@ -103,8 +108,21 @@ def collect_list(page, kind: str, rules: StopRules, *, sleep, clock, rng: random
     try:
         sleep(rng.uniform(1.5, 3.0))                    # first page of the list
         progress = ListProgress(rules, clock())
+        step_errors = 0
         while True:
-            snap = page.list_snapshot()
+            try:
+                snap = page.list_snapshot()
+            except BrowseStop:
+                raise
+            except Exception as e:  # transient: the list was re-rendered mid-read
+                step_errors += 1
+                log.warning("%s list: step failed (%d/%d): %s", kind, step_errors, MAX_STEP_ERRORS,
+                            str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__)
+                if step_errors >= MAX_STEP_ERRORS:
+                    result.reason = ERROR
+                    break
+                sleep(rng.uniform(1.0, 2.0))
+                continue
             fatal = url_state(snap.url) or (BLOCKED if snap.blocked else None)
             if fatal:
                 raise BrowseStop(fatal)
@@ -121,10 +139,24 @@ def collect_list(page, kind: str, rules: StopRules, *, sleep, clock, rng: random
             if reason:
                 result.reason = reason
                 break
-            page.scroll_list(rng.randint(250, 600))
+            try:
+                page.scroll_list(rng.randint(250, 600))
+                step_errors = 0
+            except BrowseStop:
+                raise
+            except Exception as e:
+                step_errors += 1
+                log.warning("%s list: scroll failed (%d/%d): %s", kind, step_errors, MAX_STEP_ERRORS,
+                            str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__)
+                if step_errors >= MAX_STEP_ERRORS:
+                    result.reason = ERROR
+                    break
             progress.stepped()
             sleep(rng.uniform(0.8, 2.5))
         result.seen, result.steps = len(progress.seen), progress.steps
     finally:
-        page.close_list()
+        try:
+            page.close_list()
+        except Exception as e:
+            log.warning("%s list: closing failed: %s", kind, e)
     return result

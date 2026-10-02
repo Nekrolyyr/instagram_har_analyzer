@@ -347,3 +347,63 @@ def test_keep_awake_sets_and_releases_state(monkeypatch):
     with keepawake.keep_awake(enabled=False) as active:
         assert not active
     assert calls == []
+
+
+# ---------------------------------------------------------------- stale elements / retries
+
+class StaleOnce(Exception):
+    """Stands in for Selenium's StaleElementReferenceException."""
+
+
+def test_collect_list_recovers_from_a_failing_scroll_step():
+    page = FakePage({"a": {"followers": 500, "following": 10}})
+    page.username = "a"
+    real_scroll, calls = page.scroll_list, []
+
+    def flaky(dy):
+        calls.append(dy)
+        if len(calls) == 2:
+            raise StaleOnce("element is stale")
+        real_scroll(dy)
+
+    page.scroll_list = flaky
+    result = run_list(page, "followers", StopRules(target=100))
+    assert (result.reason, result.seen) == (lists.TARGET, 108)
+
+
+def test_collect_list_gives_up_on_a_list_after_repeated_errors_but_closes_it():
+    page = FakePage({"a": {"followers": 500, "following": 10}})
+    page.username = "a"
+    page.list_snapshot = lambda: (_ for _ in ()).throw(StaleOnce("element is stale"))
+    result = run_list(page, "followers", StopRules(target=100))
+    assert result.reason == lists.ERROR
+    assert page.log[-1] == ("close", "followers")
+
+
+def test_visit_is_done_when_one_list_errors():
+    page = FakePage({"a": {"followers": 500, "following": 40}})
+    real = page.list_snapshot
+    page.list_snapshot = lambda: (_ for _ in ()).throw(StaleOnce("x")) if page.kind == "followers" else real()
+    record = runner.visit(page, {"username": "a"}, fast_opts(), pacer())
+    assert record["status"] == "done"
+    assert record["lists"]["followers"]["reason"] == lists.ERROR
+    assert record["lists"]["following"]["seen"] == 40
+
+
+def test_second_error_marks_profile_failed_and_it_is_pruned(tmp_path):
+    path = tmp_path / "targets.json"
+    path.write_text(json.dumps({"targets": [{"user_id": "1", "username": "a"}]}), encoding="utf-8")
+    progress = Progress(tmp_path / "browse_progress.json")
+    progress.record("1", "a", {"status": "error", "error": "x"})
+    assert not progress.is_finished("1") and progress.users["1"]["attempts"] == 1
+    progress.record("1", "a", {"status": "error", "error": "x"})
+    assert progress.users["1"]["status"] == "failed" and progress.is_finished("1")
+    assert runner.prune_targets(path, progress) == 1
+
+
+def test_old_error_record_without_attempts_counts_as_one_attempt(tmp_path):
+    p = tmp_path / "browse_progress.json"
+    p.write_text(json.dumps({"users": {"1": {"username": "a", "status": "error"}}}), encoding="utf-8")
+    progress = Progress(p)
+    progress.record("1", "a", {"status": "error", "error": "again"})
+    assert progress.users["1"]["status"] == "failed"

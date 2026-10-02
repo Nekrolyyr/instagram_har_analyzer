@@ -156,12 +156,23 @@ const list = findList(arguments[0].toLowerCase());
 return list ? list.scroller : null;
 """
 
-# [scroller, last row link, scrollTop, at end] of the open list, or null.
+# [scroller, scrollTop] of the open list, or null.
 SCROLL_STATE_JS = r"""
 const list = findList(arguments[0].toLowerCase());
+return list ? [list.scroller, list.scroller.scrollTop] : null;
+"""
+
+# Fallback scrolling done entirely in the page, so no element reference can go stale while
+# Instagram re-renders the list: scroll the list box by dy; if it did not move, bring the last
+# row into view (makes the "Wird geladen" spinner visible). Returns the method used or null.
+SCROLL_FALLBACK_JS = r"""
+const list = findList(arguments[0].toLowerCase());
 if (!list) return null;
-const s = list.scroller;
-return [s, list.last, s.scrollTop, s.scrollTop + s.clientHeight >= s.scrollHeight - 8];
+const s = list.scroller, before = s.scrollTop;
+s.scrollBy(0, arguments[1]);
+if (s.scrollTop !== before) return "scrollTop";
+if (list.last) { list.last.scrollIntoView({block: "end"}); return "last row"; }
+return null;
 """
 
 SEE_MORE_JS = r"""
@@ -251,9 +262,9 @@ class InstagramPage:
             if link is None:
                 log.info("@%s: no clickable %s entry found in the profile header", self.username, kind)
                 return False
-            self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", link)
-            time.sleep(0.4)
             try:
+                self.driver.execute_script("arguments[0].scrollIntoView({block: 'center'})", link)
+                time.sleep(0.4)
                 click(link)
             except Exception as e:
                 log.info("@%s: %s on %s failed: %s", self.username, method, kind, _first_line(e))
@@ -279,39 +290,41 @@ class InstagramPage:
     def scroll_list(self, dy: int) -> None:
         """Scroll the open list down so Instagram loads the next page (12 users).
 
-        Mouse wheel over the list first; if the list did not move, set its scrollTop; if it still
-        did not move (nothing to scroll yet), bring the last row into view, which makes the
-        "Wird geladen" spinner below it visible and triggers loading.
+        Mouse wheel over the list first; if the list did not move, scroll it in the page (see
+        ``SCROLL_FALLBACK_JS``). Element references are never reused after the list may have been
+        re-rendered; a stale reference only means this step falls back or is retried next step.
         """
+        from selenium.common.exceptions import StaleElementReferenceException
         from selenium.webdriver.common.action_chains import ActionChains
         from selenium.webdriver.common.actions.wheel_input import ScrollOrigin
 
         state = self._js(SCROLL_STATE_JS, self.username)
         if state is None:
             return
-        scroller, last, before, at_end = state
+        scroller, before = state
         try:
             ActionChains(self.driver).scroll_from_origin(ScrollOrigin.from_element(scroller), 0, dy).perform()
+        except StaleElementReferenceException:
+            log.debug("@%s: list re-rendered before the wheel scroll", self.username)
         except Exception as e:
             log.debug("wheel scroll failed: %s", _first_line(e))
         time.sleep(0.3)
         after = self._js(SCROLL_STATE_JS, self.username)
-        if after is not None and after[2] != before:
+        if after is not None and after[1] != before:
             return
-        self.driver.execute_script("arguments[0].scrollBy(0, arguments[1])", scroller, dy)
-        after = self._js(SCROLL_STATE_JS, self.username)
-        if after is not None and after[2] != before:
-            log.debug("@%s: list scrolled via scrollTop", self.username)
-            return
-        if last is not None:
-            log.debug("@%s: list did not scroll – bringing the last row into view", self.username)
-            self.driver.execute_script("arguments[0].scrollIntoView({block: 'end'})", last)
+        method = self._js(SCROLL_FALLBACK_JS, self.username, dy)
+        if method:
+            log.debug("@%s: list scrolled via %s", self.username, method)
 
     def click_see_more(self) -> bool:
         button = self._js(SEE_MORE_JS, self.username, list(texts.SEE_MORE))
         if button is None:
             return False
-        button.click()
+        try:
+            button.click()
+        except Exception as e:  # stale or covered: the stall rule handles it on the next step
+            log.info("@%s: click on 'see more' failed: %s", self.username, _first_line(e))
+            return False
         return True
 
     def close_list(self) -> None:
