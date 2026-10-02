@@ -6,7 +6,7 @@ from pathlib import Path
 # Bump when the parsing / hashing logic changes so frames can be re-ingested.
 INGEST_VERSION = 2   # 2: frame_sightings + viewers tables
 # Bump when rules change in a way that requires re-filtering.
-FILTER_VERSION = 4   # 4: RELATED_ACCOUNTS kept again
+FILTER_VERSION = 5   # 5: RELATED_ACCOUNTS disabled (dropped) again
 
 # Request variable keys that do not change the meaning of a call.
 VOLATILE_VARIABLE_PREFIXES = ("__relay_internal__pv__",)

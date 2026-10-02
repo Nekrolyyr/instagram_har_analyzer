@@ -30,8 +30,6 @@ def rest(path, response=None):
     (lambda: gql("PolarisUserHoverCardContentV2Query"), "PROFILE_INFO"),
     (lambda: rest("/api/v1/friendships/5/followers/"), "FOLLOWERS"),
     (lambda: rest("/api/v1/friendships/5/following/"), "FOLLOWING"),
-    (lambda: gql("PolarisProfileSuggestedUsersWithPreloadableQuery"), "RELATED_ACCOUNTS"),
-    (lambda: gql("PolarisProfileSuggestedUsersWithLazyQueryQuery"), "RELATED_ACCOUNTS"),
     (lambda: gql("PolarisProfilePostsQuery"), "PROFILE_POSTS"),
     (lambda: gql("PolarisProfilePostsTabContentQuery_connection"), "PROFILE_POSTS"),
     (lambda: gql("PolarisProfileReelsTabContentQuery_connection"), "PROFILE_REELS"),
@@ -67,6 +65,8 @@ def test_keep_rules(frame_factory, rule_id):
     (lambda: gql("PolarisStoriesV3ReelPageGalleryPaginationQuery"), "STORIES"),
     (lambda: gql("PolarisClipsHomeRootQuery"), "REELS_FEED"),
     (lambda: gql("PolarisFeedTimelineRootV2Query"), "HOME_FEED"),
+    (lambda: gql("PolarisProfileSuggestedUsersWithPreloadableQuery"), "RELATED_ACCOUNTS"),   # disabled -> drop
+    (lambda: gql("PolarisProfileSuggestedUsersWithLazyQueryQuery"), "RELATED_ACCOUNTS"),
     (lambda: gql("SomethingBrandNewQuery"), UNMATCHED),
 ])
 def test_drop_rules(frame_factory, rule_id):
