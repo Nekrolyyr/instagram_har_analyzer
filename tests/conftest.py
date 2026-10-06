@@ -136,3 +136,16 @@ def project(tmp_path) -> Paths:
     paths = Paths(root=tmp_path)
     write_har(paths.source / "session1.har", sample_entries())
     return paths
+
+
+@pytest.fixture
+def dataset(project) -> Paths:
+    """``project`` run through all three stages (unfiltered: no post_whitelist.txt)."""
+    from har_analyzer.filter import engine
+    from har_analyzer.ingest import pipeline as ingest
+    from har_analyzer.restructure import pipeline as restructure
+
+    ingest.run(project)
+    engine.run(project)
+    restructure.run(project)
+    return project

@@ -1,0 +1,100 @@
+"""``analysis.toml``: LLM settings, editable prompts and analysis parameters.
+
+The defaults below are the documented config file itself. ``analyze comments --write-config``
+writes them out; a user file only needs the keys it changes (tables are merged key by key).
+"""
+
+import copy
+import tomllib
+from pathlib import Path
+
+DEFAULT_TOML = '''\
+# har-analyzer analysis settings. Only keys that differ from the defaults are needed.
+
+[llm]
+url = "http://127.0.0.1:8080"     # llama.cpp llama-server
+model_label = "bloomz-1b7-q8_0"   # stored with every result; not sent to the server
+temperature = 0.0
+n_predict = 4
+timeout_s = 60
+parallel = 2                       # concurrent requests; match llama-server --parallel
+max_caption_chars = 600            # bloomz has a 2048-token context
+max_comment_chars = 500
+# Only these answers are possible (GBNF grammar): -5 … 5
+grammar = 'root ::= "0" | "-"? [1-5]'
+
+[comments]
+subject = "the Global Sumud Flotilla and its participants"
+skip_without_letters = true        # emoji-only / @mention-only comments are not sent (stored as skipped)
+batch_size = 50                    # commit results every N ratings
+
+# Placeholders: {subject} {poster} {poster_name} {caption} {comment} {parent_comment}
+# Put the parts shared by many comments (caption) first: llama.cpp caches the common prefix.
+[comments.prompts.sentiment]
+template = """Post by @{poster}: "{caption}"
+Comment: "{comment}"
+On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about {subject}?
+Answer with one number."""
+
+[comments.prompts.relevance]
+template = """Post by @{poster}: "{caption}"
+Comment: "{comment}"
+On a scale from -5 (completely unrelated) to +5 (directly about the post), how relevant is the comment to the post?
+Answer with one number."""
+
+# Replies only (the parent comment must be in the dataset).
+[comments.prompts.relevance_parent]
+template = """Comment: "{parent_comment}"
+Reply: "{comment}"
+On a scale from -5 (completely unrelated) to +5 (directly answers it), how relevant is the reply to the comment?
+Answer with one number."""
+
+[communities]
+threshold = 0.5
+min_features = 3
+max_df = 0.05                      # drop features shared by more than 5 % of the users (hubs)
+method = "louvain"                 # components | louvain
+min_size = 3                       # smaller groups are reported as unclustered
+seed = 42                          # Louvain is randomised; fixed for reproducible runs
+
+[communities.weights]              # how much each feature block counts
+follows_out = 1.0                  # accounts the user follows
+follows_in = 1.0                   # accounts that follow the user
+engaged_media = 1.0                # posts the user liked / commented on / reposted
+engaged_owner = 0.5                # owners of those posts (denser than single posts)
+mentions = 0.5                     # users the user @mentions
+
+[activation]
+primary = ["likes", "comments", "reposts"]   # which interactions count as primary exposure
+include_mentioned = false          # users @mentioned in comments under the post count as primary
+owner_audience = true              # report the followers of the post authors as level 0
+'''
+
+DEFAULTS = tomllib.loads(DEFAULT_TOML)
+FILENAME = "analysis.toml"
+
+
+def _merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load(root: Path) -> dict:
+    path = root / FILENAME
+    if not path.exists():
+        return copy.deepcopy(DEFAULTS)
+    with path.open("rb") as fh:
+        return _merge(DEFAULTS, tomllib.load(fh))
+
+
+def write_default(root: Path) -> Path:
+    path = root / FILENAME
+    if path.exists():
+        raise SystemExit(f"{path} already exists – edit it, or delete it to get the defaults again")
+    path.write_text(DEFAULT_TOML, encoding="utf-8")
+    return path

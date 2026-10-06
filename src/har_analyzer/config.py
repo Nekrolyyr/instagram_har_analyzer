@@ -54,3 +54,7 @@ class Paths:
     @property
     def whitelist(self) -> Path:
         return self.root / "post_whitelist.txt"
+
+    @property
+    def analysis_db(self) -> Path:
+        return self.data / "04_analysis.sqlite"

@@ -197,6 +197,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="let Windows sleep / turn off the display during the run (default: kept awake)")
     p.set_defaults(func=_browse)
 
+    from .analysis.cli import add_parser as add_analysis_parser
+    add_analysis_parser(sub)
+
     p = sub.add_parser("ingest", help="run all stages: frames, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
     p.add_argument("--rebuild", action="store_true", help="re-filter all frames")
