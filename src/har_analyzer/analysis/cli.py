@@ -3,11 +3,18 @@
 from pathlib import Path
 
 from ..config import Paths
+from . import store
 
 
 def _report(args, paths: Paths) -> None:
     from . import report
 
+    if args.agreement:
+        from .comments import validation
+
+        with store.opened(paths) as conn:
+            validation.print_agreement(validation.agreement(conn, args.agreement))
+        return
     report.run(paths, limit=args.runs, history=args.history, media=args.media, owners=args.owner,
                all_media=args.all)
 
@@ -29,6 +36,14 @@ def _comments(args, paths: Paths) -> None:
         return
     from .comments import runner
 
+    if args.export_sample:
+        from .comments import validation
+
+        with store.opened(paths) as conn:
+            n = validation.export_sample(conn, args.export_sample, args.sample)
+        print(f"{n} comments written to {args.export_sample} – fill in the human_* columns (-5 … 5), then run "
+              f"'har-analyzer analyze report --agreement {args.export_sample}'")
+        return
     if args.media and args.owner:
         raise SystemExit("give either --media or --owner")
     result = runner.run(paths, media=args.media, owners=args.owner, limit=args.limit or None, redo=args.redo,
@@ -52,6 +67,8 @@ def add_parser(sub) -> None:
     a.add_argument("--runs", type=int, default=10, help="number of recent runs to list (default: 10)")
     a.add_argument("--history", choices=["activation"],
                    help="compare all runs with the same seeds (give the same --media/--owner/--all)")
+    a.add_argument("--agreement", type=Path, metavar="CSV",
+                   help="compare a hand-labelled --export-sample file with the current model scores")
     _seed_arguments(a)
     a.set_defaults(func=_report)
 
@@ -63,6 +80,9 @@ def add_parser(sub) -> None:
     a.add_argument("--retry-errors", action="store_true", help="send ratings that failed before again")
     a.add_argument("--dry-run", action="store_true",
                    help="print the first rendered prompts without calling the model")
+    a.add_argument("--export-sample", type=Path, metavar="CSV",
+                   help="write a stratified sample for hand labelling instead of rating (see --sample)")
+    a.add_argument("--sample", type=int, default=150, help="sample size for --export-sample (default: 150)")
     a.add_argument("--write-config", action="store_true",
                    help="write analysis.toml with the default settings and prompts, then stop")
     a.set_defaults(func=_comments)

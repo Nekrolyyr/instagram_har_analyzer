@@ -137,3 +137,44 @@ def test_server_down_stops_with_message(data, llama):
     llama.healthy = False
     with pytest.raises(SystemExit, match="not ready"):
         runner.run(data)
+
+
+def test_sample_and_agreement(data, llama, tmp_path, capsys):
+    import csv
+    from har_analyzer.analysis.comments import validation
+
+    assert validation.script_of("مرحبا بكم") == "arabic" and validation.script_of("Bravo") == "latin"
+    assert validation.script_of("🙏") == "none"
+    assert validation.spearman([1, 2, 3, 4], [10, 20, 30, 40]) == pytest.approx(1.0)
+    assert validation.spearman([1, 2, 3, 4], [4, 3, 2, 1]) == pytest.approx(-1.0)
+
+    runner.run(data)
+    path = tmp_path / "sample.csv"
+    with store.opened(data) as conn:
+        assert validation.export_sample(conn, path, 10) == 3           # c3 has no letters
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
+    assert "human_sentiment" in rows[0] and "sentiment" not in rows[0]  # blind: no model scores
+    for row in rows:
+        row["human_sentiment"] = "4" if row["comment_pk"] == "c1" else "-1"
+        row["human_relevance"] = "-2"
+    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with store.opened(data) as conn:
+        result = validation.agreement(conn, path)
+    assert result["sentiment"]["n"] == 3 and result["sentiment"]["exact"] == pytest.approx(1 / 3)
+    assert result["sentiment"]["confusion"]["-"]["+"] == 2
+    assert result["relevance"]["mae"] == 0
+    validation.print_agreement(result)
+    assert "Spearman" in capsys.readouterr().out
+
+
+def test_stratified_sample_rotates_scripts_and_posts():
+    from har_analyzer.analysis.comments import validation
+
+    rows = [{"comment_pk": f"{m}{i}", "media_pk": m, "text": t} for m, t in
+            [("A", "hello"), ("B", "مرحبا")] for i in range(5)]
+    rows += [{"comment_pk": f"C{i}", "media_pk": "C", "text": "ciao"} for i in range(5)]
+    sample = validation.stratified_sample(rows, 4)
+    assert {r["media_pk"] for r in sample} == {"A", "B", "C"}
