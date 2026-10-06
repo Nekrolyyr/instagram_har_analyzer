@@ -36,8 +36,8 @@ def print_comment_scores(conn) -> None:
         ok = [r for r in mine if r["status"] == "ok"]
         n_ok = sum(r["n"] for r in ok)
         mean = sum(r["score"] * r["n"] for r in ok) / n_ok if n_ok else None
-        dist = {v: sum(r["n"] for r in ok if r["score"] == v) for v in range(-5, 6)}
-        bar = " ".join(f"{v:+d}:{dist[v]}" for v in range(-5, 6) if dist[v])
+        dist = {v: sum(r["n"] for r in ok if round(r["score"]) == v) for v in range(-5, 6)}
+        bar = " ".join(f"{v:+d}:{dist[v]}" for v in range(-5, 6) if dist[v])   # rounded scores
         print(f"  {dim:<17} ok {status['ok']:>6,}  error {status['error']:>5,}  skipped {status['skipped']:>5,}  "
               f"mean {'-' if mean is None else f'{mean:+.2f}'}  prompt {mine[0]['prompt_hash']}")
         if bar:

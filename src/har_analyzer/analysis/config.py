@@ -20,8 +20,16 @@ timeout_s = 60
 parallel = 2                       # concurrent requests; match llama-server --parallel
 max_caption_chars = 600            # bloomz has a 2048-token context
 max_comment_chars = 500
-# Only these answers are possible (GBNF grammar): -5 … 5
-grammar = 'root ::= "0" | "-"? [1-5]'
+# expected: probability-weighted mean over the number tokens the model would answer (-5 … 5, with
+#           decimals). bloomz-1b7 almost always answers "5", but its probabilities still rank
+#           hostile below supportive comments – use this with small models.
+# argmax:   the single answer, restricted to -5 … 5 by the grammar below.
+scoring = "expected"
+n_probs = 40                       # expected: how many candidate tokens to request
+min_number_mass = 0.05             # expected: less probability on numbers than this = error
+# argmax only. The optional leading space matters: the model writes its answer as " 5" / " -5"
+# tokens, and without the space they are blocked.
+grammar = 'root ::= " "? ("0" | "-"? [1-5])'
 
 [comments]
 subject = "the Global Sumud Flotilla and its participants"

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS comment_ratings (
     comment_pk   TEXT NOT NULL,
     dimension    TEXT NOT NULL,          -- sentiment | relevance | relevance_parent
     prompt_hash  TEXT NOT NULL,
-    score        INTEGER,                -- -5 … 5; NULL = skipped or error
+    score        REAL,                   -- -5 … 5 (decimals with scoring = expected); NULL = skipped or error
     status       TEXT NOT NULL,          -- ok | skipped | error
     raw_output   TEXT,
     elapsed_ms   INTEGER,

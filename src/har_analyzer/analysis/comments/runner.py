@@ -103,14 +103,23 @@ def _register_prompts(conn, active: dict, cfg: dict) -> None:
     conn.commit()
 
 
-def _rate(client: LlamaClient, task: Task) -> tuple[Task, int | None, str, str, int]:
+def _rate(client: LlamaClient, task: Task, llm: dict) -> tuple[Task, float | None, str, str, int]:
     start = time.perf_counter()
+    elapsed = lambda: int((time.perf_counter() - start) * 1000)  # noqa: E731
     try:
+        if llm.get("scoring") == "expected":
+            probs = client.first_token_probs(task.prompt, llm["n_probs"])
+            score, mass = prompts.expected_score(probs)
+            top = dict(sorted(probs.items(), key=lambda kv: -kv[1])[:8])
+            raw = json.dumps({"number_mass": round(mass, 4),
+                              "top": {k: round(v, 4) for k, v in top.items()}}, ensure_ascii=False)
+            ok = score is not None and mass >= llm["min_number_mass"]
+            return task, score if ok else None, "ok" if ok else "error", raw, elapsed()
         output = client.complete(task.prompt)
     except LLMError as exc:
-        return task, None, "error", str(exc), int((time.perf_counter() - start) * 1000)
+        return task, None, "error", str(exc), elapsed()
     score = prompts.parse_score(output)
-    return task, score, "ok" if score is not None else "error", output, int((time.perf_counter() - start) * 1000)
+    return task, score, "ok" if score is not None else "error", output, elapsed()
 
 
 def _store(conn, run_id: int, task: Task, score, status: str, raw: str, elapsed: int | None) -> None:
@@ -176,7 +185,7 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
         workers = max(1, cfg["llm"]["parallel"])
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                pending = {pool.submit(_rate, client, t) for _, t in zip(range(workers * 2), queue)}
+                pending = {pool.submit(_rate, client, t, cfg["llm"]) for _, t in zip(range(workers * 2), queue)}
                 while pending:
                     completed, pending = wait(pending, return_when=FIRST_COMPLETED)
                     for future in completed:
@@ -186,7 +195,7 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
                         finished += 1
                         nxt = next(queue, None)
                         if nxt is not None:
-                            pending.add(pool.submit(_rate, client, nxt))
+                            pending.add(pool.submit(_rate, client, nxt, cfg["llm"]))
                         if finished % batch == 0:
                             conn.commit()
                         if finished % 100 == 0:

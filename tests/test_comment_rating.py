@@ -1,4 +1,5 @@
 import json
+import math
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -36,7 +37,13 @@ class FakeLlama:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 fake.prompts.append(body)
                 answer = next((a for key, a in fake.answers.items() if key in body["prompt"]), "0")
-                self._send(200, {"content": answer})
+                if body.get("n_probs"):    # scoring = expected: a number answer gets 80 % ("5" 20 %), a word 99 %
+                    p = 0.8 if prompts.parse_score(answer) is not None else 0.99
+                    top = [{"token": " " + answer, "logprob": math.log(p)},
+                           {"token": " 5", "logprob": math.log(1 - p)}]
+                    self._send(200, {"content": " " + answer, "completion_probabilities": [{"top_logprobs": top}]})
+                else:
+                    self._send(200, {"content": answer})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -91,18 +98,36 @@ def test_prompt_helpers():
 def test_rates_all_dimensions_and_skips(data, llama):
     result = runner.run(data)
     got = scores(data)
-    assert got[("c1", "sentiment")] == (4, "ok") and got[("c1", "relevance")] == (-2, "ok")
+    assert got[("c1", "sentiment")] == (4.2, "ok")                     # 0.8 * 4 + 0.2 * 5
+    assert got[("c1", "relevance")] == (-0.6, "ok")                    # 0.8 * -2 + 0.2 * 5
     assert ("c1", "relevance_parent") not in got                       # top-level comment
-    assert got[("c2", "relevance_parent")] == (None, "error")         # "maybe" is not a number
+    assert got[("c2", "relevance_parent")] == (None, "error")         # 80 % on "maybe": too little on numbers
     assert got[("c3", "sentiment")] == (None, "skipped")              # emoji / mention only
     assert got[("c4", "relevance_parent")] == (None, "skipped")       # parent not captured
-    assert got[("c4", "sentiment")] == (4, "ok")
+    assert got[("c4", "sentiment")] == (4.2, "ok")
     assert result["ok"] == 6 and result["error"] == 1 and result["skipped"] == 3
     reply_prompt = next(p["prompt"] for p in llama.prompts if "relevant is the reply" in p["prompt"])
     assert 'Comment: "Great mission"' in reply_prompt and 'Reply: "I agree"' in reply_prompt
     caption_prompt = llama.prompts[0]["prompt"]
     assert "Line one with 'quotes'" in caption_prompt and "…" in caption_prompt
-    assert llama.prompts[0]["grammar"] and llama.prompts[0]["cache_prompt"] is True
+    assert llama.prompts[0]["n_probs"] == 40 and "grammar" not in llama.prompts[0]
+    assert llama.prompts[0]["cache_prompt"] is True
+
+
+def test_argmax_scoring_uses_grammar(data, llama):
+    toml = data.root / "analysis.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace("[llm]\n", '[llm]\nscoring = "argmax"\n'),
+                    encoding="utf-8")
+    runner.run(data)
+    got = scores(data)
+    assert got[("c1", "sentiment")] == (4, "ok") and got[("c2", "relevance_parent")] == (None, "error")
+    assert llama.prompts[0]["grammar"].startswith("root ::=") and "n_probs" not in llama.prompts[0]
+
+
+def test_expected_score():
+    assert prompts.expected_score({" 5": 0.5, " -5": 0.25, " positive": 0.25}) == (pytest.approx(1.667, abs=1e-3), 0.75)
+    assert prompts.expected_score({" yes": 1.0}) == (None, 0.0)
+    assert prompts.expected_score({" 7": 0.5, "0": 0.5}) == (0.0, 0.5)              # 7 is out of range
 
 
 def test_resume_and_prompt_change(data, llama):
@@ -122,7 +147,7 @@ def test_resume_and_prompt_change(data, llama):
     assert len(new) == 3 and all("Number:" in p["prompt"] for p in new)   # c1, c2, c4 relevance
     with store.opened(data) as conn:
         view = {r["comment_pk"]: dict(r) for r in conn.execute("SELECT * FROM v_comment_scores")}
-    assert view["c1"]["sentiment"] == 4 and view["c1"]["relevance"] == -2
+    assert view["c1"]["sentiment"] == 4.2 and view["c1"]["relevance"] == pytest.approx(-0.6)
 
 
 def test_limit_media_filter_and_dry_run(data, llama, capsys):
@@ -163,9 +188,9 @@ def test_sample_and_agreement(data, llama, tmp_path, capsys):
         writer.writerows(rows)
     with store.opened(data) as conn:
         result = validation.agreement(conn, path)
-    assert result["sentiment"]["n"] == 3 and result["sentiment"]["exact"] == pytest.approx(1 / 3)
+    assert result["sentiment"]["n"] == 3 and result["sentiment"]["exact"] == 0
     assert result["sentiment"]["confusion"]["-"]["+"] == 2
-    assert result["relevance"]["mae"] == 0
+    assert result["relevance"]["mae"] == pytest.approx(1.4)
     validation.print_agreement(result)
     assert "Spearman" in capsys.readouterr().out
 
@@ -186,4 +211,4 @@ def test_report_shows_comment_scores(data, llama, capsys):
     runner.run(data)
     report.run(data)
     out = capsys.readouterr().out
-    assert "Comment ratings" in out and "sentiment" in out and "+4:3" in out
+    assert "Comment ratings" in out and "sentiment" in out and "+4:3" in out      # 4.2 rounds to 4

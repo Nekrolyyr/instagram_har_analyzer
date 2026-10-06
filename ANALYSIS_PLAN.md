@@ -312,6 +312,25 @@ bloomz-1b7 is small, and fine-grained 11-point scales are hard for it. The plan 
    argmax), and finally a larger instruction-tuned GGUF model. A different model only needs a new
    server and `model_label`; nothing in the code changes.
 
+**Trial run (2026-10-06, bloomz-1b7 Q8_0 on an RTX 3060 Ti, first 200 comments under
+@globalsumudflotilla posts):**
+
+- Speed: about 15 ratings/s. All comments under GSF posts (about 25,000 ratings) take about 30 min.
+- 90 of 200 comments are emoji or @mention only, and are skipped.
+- **argmax** (the single answer) is unusable. With the grammar fixed, all 110 rated comments got +5
+  on both scales, including "Good luck helping Hamas" and "worthless ships sank". (The first grammar
+  forbade the leading space of the model's " 5" token, which produced random −5s.)
+- **expected** (now the default) gives a usable *ranking* in a narrow band (sentiment 4.25 to 4.92).
+  The hostile English comments are among the lowest, and enthusiastic support is highest. Neutral
+  questions and Turkish or Arabic prayers ("Allah yardımcınız olsun", i.e. "may God help you")
+  also land low, so non-English text is ranked less reliably.
+- A positive/neutral/hostile classification prompt was worse: almost everything was "neutral".
+- Replies: only 9 replies were captured in the whole dataset, all @mention/emoji only, so
+  `relevance_parent` is implemented but has nothing to rate yet.
+- Next step: hand-label the `--export-sample` file. If Spearman stays low, especially for
+  Arabic/Turkish comments, switch to a larger multilingual instruct model. A 7B model at Q4 fits in
+  8 GB of VRAM.
+
 ## 6. `analyze communities`: cosine similarity
 
 ### 6.1 User vector

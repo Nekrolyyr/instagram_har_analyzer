@@ -7,9 +7,11 @@ import re
 DIMENSIONS = ("sentiment", "relevance", "relevance_parent")
 PLACEHOLDERS = ("subject", "poster", "poster_name", "caption", "comment", "parent_comment")
 # llm settings that change the answer – part of the prompt hash
-HASHED_LLM_KEYS = ("model_label", "temperature", "n_predict", "grammar", "max_caption_chars", "max_comment_chars")
+HASHED_LLM_KEYS = ("model_label", "scoring", "temperature", "n_predict", "n_probs", "grammar",
+                   "max_caption_chars", "max_comment_chars")
 
 _SCORE = re.compile(r"^\s*([+-]?\d+)")
+_NUMBER_TOKEN = re.compile(r"^\s*([+-]?\d+)\s*$")
 _SPACE = re.compile(r"\s+")
 _MENTION = re.compile(r"@[\w.]+")
 
@@ -49,6 +51,17 @@ def prompt_hash(dimension: str, template: str, subject: str, llm: dict) -> str:
     payload = json.dumps({"dimension": dimension, "template": template, "subject": subject,
                           "settings": settings}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def expected_score(probs: dict[str, float]) -> tuple[float | None, float]:
+    """Probability-weighted mean of the number tokens -5 … 5 and the probability mass they carry."""
+    mass, total = 0.0, 0.0
+    for token, p in probs.items():
+        match = _NUMBER_TOKEN.match(token)
+        if match and -5 <= int(match.group(1)) <= 5:
+            mass += p
+            total += p * int(match.group(1))
+    return (round(total / mass, 3) if mass else None), mass
 
 
 def parse_score(output: str) -> int | None:

@@ -257,7 +257,11 @@ har-analyzer analyze report --agreement data/label_sample.csv
 har-analyzer analyze comments                      # everything (Ctrl+C is safe, the next run resumes)
 ```
 
-Answers are restricted to -5 … 5 with a GBNF grammar. Prompt placeholders: `{subject}`, `{poster}`,
+By default (`scoring = "expected"`) the score is the probability-weighted mean of the number tokens
+-5 … 5 the model would answer, so it has decimals. bloomz-1b7 answers "5" to almost everything, but
+its probabilities still rank hostile comments lower. The scores fall in a narrow band (about 4.2 to
+4.9 in the trial), so read them as a ranking, not as absolute values. `scoring = "argmax"` takes the
+single answer, restricted to -5 … 5 with a GBNF grammar. Prompt placeholders: `{subject}`, `{poster}`,
 `{poster_name}`, `{caption}`, `{comment}`, `{parent_comment}`. The caption comes first so llama.cpp
 can reuse the cached prefix for all comments of a post.
 
