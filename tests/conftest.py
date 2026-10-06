@@ -149,3 +149,39 @@ def dataset(project) -> Paths:
     engine.run(project)
     restructure.run(project)
     return project
+
+
+def small_dataset(paths: Paths, **tables) -> Paths:
+    """Write a stage 3 dataset directly from row tuples, e.g. ``follows=[(follower, followee, source)]``.
+
+    Columns that are not given stay NULL. Supported keys: users (user_id, username, follower_count),
+    media (media_pk, code, owner_id, caption), media_authors (media_pk, user_id, role),
+    likes (media_pk, user_id), comments (comment_pk, media_pk, user_id, parent_comment_pk, text),
+    follows (follower_id, followee_id, source), mentions (source_pk, media_pk, author_id, mentioned_user_id).
+    """
+    import sqlite3
+    from har_analyzer.restructure.pipeline import load_schema
+
+    columns = {
+        "users": "user_id, username, follower_count",
+        "media": "media_pk, code, owner_id, caption",
+        "media_authors": "media_pk, user_id, role",
+        "likes": "media_pk, user_id",
+        "comments": "comment_pk, media_pk, user_id, parent_comment_pk, text",
+        "follows": "follower_id, followee_id, source",
+        "mentions": "source_pk, media_pk, author_id, mentioned_user_id",
+    }
+    paths.data.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(paths.dataset_db)
+    conn.executescript(load_schema())
+    for table, rows in tables.items():
+        cols = columns[table]
+        extra = ", source_type, mentioned_username" if table == "mentions" else ""
+        for row in rows:
+            values = list(row) + (["comment", f"name_{row[3]}"] if table == "mentions" else [])
+            marks = ",".join("?" * len(values))
+            conn.execute(f"INSERT INTO {table} ({cols}{extra}) VALUES ({marks})", values)
+    conn.execute("INSERT INTO build_info VALUES ('built_at', '2026-10-06T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    return paths
