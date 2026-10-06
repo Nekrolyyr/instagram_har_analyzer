@@ -21,6 +21,22 @@ def _activation(args, paths: Paths) -> None:
                    out=args.out, graphml=args.graphml)
 
 
+def _comments(args, paths: Paths) -> None:
+    from . import config
+
+    if args.write_config:
+        print(f"Written: {config.write_default(paths.root)}")
+        return
+    from .comments import runner
+
+    if args.media and args.owner:
+        raise SystemExit("give either --media or --owner")
+    result = runner.run(paths, media=args.media, owners=args.owner, limit=args.limit or None, redo=args.redo,
+                        retry_errors=args.retry_errors, dry=args.dry_run)
+    if result.get("interrupted"):
+        raise SystemExit(1)
+
+
 def _seed_arguments(p) -> None:
     g = p.add_mutually_exclusive_group()
     g.add_argument("--media", nargs="+", metavar="CODE", help="posts by shortcode, URL or media_pk")
@@ -38,6 +54,18 @@ def add_parser(sub) -> None:
                    help="compare all runs with the same seeds (give the same --media/--owner/--all)")
     _seed_arguments(a)
     a.set_defaults(func=_report)
+
+    a = asub.add_parser("comments", help="rate comments with the local LLM (sentiment towards the GSF, relevance)")
+    a.add_argument("--media", nargs="+", metavar="CODE", help="only comments under these posts")
+    a.add_argument("--owner", nargs="+", metavar="USERNAME", help="only comments under posts of these accounts")
+    a.add_argument("--limit", type=int, default=0, help="max. number of comments (trial runs; 0 = all)")
+    a.add_argument("--redo", action="store_true", help="rate again even if a result for the current prompt exists")
+    a.add_argument("--retry-errors", action="store_true", help="send ratings that failed before again")
+    a.add_argument("--dry-run", action="store_true",
+                   help="print the first rendered prompts without calling the model")
+    a.add_argument("--write-config", action="store_true",
+                   help="write analysis.toml with the default settings and prompts, then stop")
+    a.set_defaults(func=_comments)
 
     a = asub.add_parser("activation", help="post activation: owner audience, primary and secondary exposure")
     _seed_arguments(a)
