@@ -1,5 +1,6 @@
 """``har-analyzer analyze <subcommand>``: argument parsing for the analysis module."""
 
+import argparse
 from pathlib import Path
 
 from ..config import Paths
@@ -52,6 +53,23 @@ def _comments(args, paths: Paths) -> None:
         raise SystemExit(1)
 
 
+def _communities(args, paths: Paths) -> None:
+    from . import communities
+
+    communities.run(paths, thresholds=args.threshold, method=args.method, min_features=args.min_features,
+                    max_df=args.max_df, graphml=args.graphml)
+
+
+def _thresholds(value: str) -> list[float]:
+    try:
+        values = [float(v) for v in value.split(",") if v.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a number like 0.5 or a list like 0.3,0.4,0.5") from None
+    if not values or any(not 0 < v <= 1 for v in values):
+        raise argparse.ArgumentTypeError("thresholds must be in (0, 1]")
+    return values
+
+
 def _seed_arguments(p) -> None:
     g = p.add_mutually_exclusive_group()
     g.add_argument("--media", nargs="+", metavar="CODE", help="posts by shortcode, URL or media_pk")
@@ -86,6 +104,15 @@ def add_parser(sub) -> None:
     a.add_argument("--write-config", action="store_true",
                    help="write analysis.toml with the default settings and prompts, then stop")
     a.set_defaults(func=_comments)
+
+    a = asub.add_parser("communities", help="communities of users with similar local networks (cosine)")
+    a.add_argument("--threshold", type=_thresholds, metavar="T[,T…]",
+                   help="cosine threshold (default from analysis.toml: 0.5); a list prints a sweep table instead")
+    a.add_argument("--method", choices=["louvain", "components"], help="clustering of the similarity graph")
+    a.add_argument("--min-features", type=int, help="users with fewer features are left out (default: 3)")
+    a.add_argument("--max-df", type=float, help="drop features shared by more than this share of users (0.05)")
+    a.add_argument("--graphml", type=Path, help="write the similarity graph with a community attribute")
+    a.set_defaults(func=_communities)
 
     a = asub.add_parser("activation", help="post activation: owner audience, primary and secondary exposure")
     _seed_arguments(a)
