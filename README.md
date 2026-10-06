@@ -265,6 +265,22 @@ single answer, restricted to -5 … 5 with a GBNF grammar. Prompt placeholders: 
 `{poster_name}`, `{caption}`, `{comment}`, `{parent_comment}`. The caption comes first so llama.cpp
 can reuse the cached prefix for all comments of a post.
 
+**Recommended model:** Qwen2.5-7B-Instruct Q4_K_M (from `Qwen/Qwen2.5-7B-Instruct-GGUF`, 4.7 GB,
+fits an 8 GB GPU). In the model comparison (ANALYSIS_PLAN.md §5.6) it was the only model that used
+the whole −5 … +5 scale (hostile about −4, neutral questions about 0 to 2.5, support about +4.6).
+The bloomz models only rank comments. Qwen is a chat model, so it needs its chat template:
+
+```toml
+# analysis.toml
+[llm]
+model_label = "qwen2.5-7b-instruct-q4_k_m"
+prompt_format = "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+```
+
+```bash
+llama-server -m qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf -c 4096 --parallel 2 -ngl 99 --port 8080
+```
+
 ### Activation over time
 
 Follow lists are sparse, so activation numbers grow as more lists are collected. Collect the

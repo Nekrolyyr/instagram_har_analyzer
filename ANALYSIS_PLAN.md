@@ -331,6 +331,34 @@ bloomz-1b7 is small, and fine-grained 11-point scales are hard for it. The plan 
   Arabic/Turkish comments, switch to a larger multilingual instruct model. A 7B model at Q4 fits in
   8 GB of VRAM.
 
+**Model comparison (same 110 rated comments, sentiment).** I labelled the comments as reference:
+7 hostile, 9 neutral, 94 supportive. AUC is the share of (hostile, supportive) pairs in which the
+supportive comment scores higher (0.5 = chance, 1.0 = perfect ranking).
+
+| Model (llama-server, RTX 3060 Ti) | Scoring | Hostile | Neutral | Supportive | AUC | Range |
+|---|---|---|---|---|---|---|
+| bloomz-1b7 Q8_0 | argmax | 5.00 | 5.00 | 5.00 | 0.50 | 5 … 5 |
+| bloomz-1b7 Q8_0 | expected | 4.55 | 4.72 | 4.79 | 0.91 | 4.25 … 4.92 |
+| bloomz-7b1-mt Q4_K_M | argmax | 4.43 | 5.00 | 4.96 | 0.57 | 1 … 5 |
+| bloomz-7b1-mt Q4_K_M | expected | 3.67 | 4.40 | 4.70 | 0.98 | 2.38 … 4.89 |
+| Qwen2.5-7B-Instruct Q4_K_M | argmax | −4.43 | 2.33 | 4.35 | 0.99 | −5 … 5 |
+| **Qwen2.5-7B-Instruct Q4_K_M** | **expected** | **−4.14** | **2.43** | **4.58** | **0.99** | **−5 … 5** |
+
+- All three run at 13 to 15 ratings/s. bloomz-7b1-mt is the largest BLOOMZ that fits in 8 GB:
+  7.2 GB used, with `-c 2048 -fa on -ctk q8_0 -ctv q8_0`.
+- Only Qwen uses the actual scale: hostile comments get about −4 to −5, neutral questions about
+  0 to 2.5, and support about +4.6. The bloomz models only *rank*, and bloomz-7b1-mt still scores
+  "Mi sa che non tornano" (4.48) and the question "Is there a way to track you?" (4.25) like support.
+- Qwen's errors come from anger at a third party being read as hostility towards the flotilla:
+  "You are the bravest of the brave. [politicians] are a disgrace" −4.83, "put Netanyahu … into jail!
+  Free Palestine" −1.42, "АЛЛАХУ АКБАР" −3.26. A prompt line like "rate only the attitude towards
+  the flotilla, not towards other people mentioned" is the next thing to try.
+- Turkish and Arabic prayers score 4.6 to 4.8 with all three models (bloomz-1b7 only ranked them
+  low relative to others).
+- Qwen needs `prompt_format` (ChatML), and expected scoring needs the sign handling (its tokenizer
+  emits "+" / "-" and the digit separately).
+- Recommendation: Qwen2.5-7B-Instruct with `scoring = "expected"`.
+
 ## 6. `analyze communities`: cosine similarity
 
 ### 6.1 User vector

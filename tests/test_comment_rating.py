@@ -216,9 +216,12 @@ def test_report_shows_comment_scores(data, llama, capsys):
 
 def test_split_minus_token_and_prompt_format():
     # Qwen-style tokens: "-" then a digit. P(-) = 0.5 with "3" certain after it, P("5") = 0.5 -> 1.0
-    score, mass = prompts.expected_score({"-": 0.5, "5": 0.5}, {"3": 1.0})
+    score, mass = prompts.expected_score({"-": 0.5, "5": 0.5}, {-1: {"3": 1.0}})
     assert (score, mass) == (1.0, 1.0)
-    assert prompts.minus_token({" -": 0.2, "-": 0.1, "5": 0.7}) == (" -", pytest.approx(0.3))
-    assert prompts.expected_score({"-": 0.5, "5": 0.5}) == (5.0, 0.5)              # no second step: minus ignored
+    # "+" then 4 (p .5), "-" then 2 (p .5)  ->  0
+    assert prompts.expected_score({"+": 0.5, "-": 0.5}, {1: {"4": 1.0}, -1: {"4": 1.0}}) == (0.0, 1.0)
+    signs = prompts.sign_tokens({" -": 0.2, "-": 0.1, "+": 0.4, "5": 0.3})
+    assert signs[-1] == (" -", pytest.approx(0.3)) and signs[1] == ("+", 0.4)
+    assert prompts.expected_score({"-": 0.5, "5": 0.5}) == (5.0, 0.5)              # no second step: sign ignored
     llm = {"prompt_format": "<u>{prompt}</u>", "max_caption_chars": 50, "max_comment_chars": 50}
     assert prompts.render("C: {comment}", {"text": "hi"}, "S", llm) == "<u>C: hi</u>"
