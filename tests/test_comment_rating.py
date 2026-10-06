@@ -212,3 +212,13 @@ def test_report_shows_comment_scores(data, llama, capsys):
     report.run(data)
     out = capsys.readouterr().out
     assert "Comment ratings" in out and "sentiment" in out and "+4:3" in out      # 4.2 rounds to 4
+
+
+def test_split_minus_token_and_prompt_format():
+    # Qwen-style tokens: "-" then a digit. P(-) = 0.5 with "3" certain after it, P("5") = 0.5 -> 1.0
+    score, mass = prompts.expected_score({"-": 0.5, "5": 0.5}, {"3": 1.0})
+    assert (score, mass) == (1.0, 1.0)
+    assert prompts.minus_token({" -": 0.2, "-": 0.1, "5": 0.7}) == (" -", pytest.approx(0.3))
+    assert prompts.expected_score({"-": 0.5, "5": 0.5}) == (5.0, 0.5)              # no second step: minus ignored
+    llm = {"prompt_format": "<u>{prompt}</u>", "max_caption_chars": 50, "max_comment_chars": 50}
+    assert prompts.render("C: {comment}", {"text": "hi"}, "S", llm) == "<u>C: hi</u>"

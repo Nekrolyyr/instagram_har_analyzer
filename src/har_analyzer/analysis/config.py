@@ -25,6 +25,10 @@ max_comment_chars = 500
 #           hostile below supportive comments – use this with small models.
 # argmax:   the single answer, restricted to -5 … 5 by the grammar below.
 scoring = "expected"
+# Wraps every rendered prompt; {prompt} is replaced. "{prompt}" sends it as plain text (bloomz).
+# Chat models need their chat template, e.g. Qwen (ChatML):
+# prompt_format = "<|im_start|>user\\n{prompt}<|im_end|>\\n<|im_start|>assistant\\n"
+prompt_format = "{prompt}"
 n_probs = 40                       # expected: how many candidate tokens to request
 min_number_mass = 0.05             # expected: less probability on numbers than this = error
 # argmax only. The optional leading space matters: the model writes its answer as " 5" / " -5"

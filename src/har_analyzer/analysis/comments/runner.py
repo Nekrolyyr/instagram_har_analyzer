@@ -109,7 +109,10 @@ def _rate(client: LlamaClient, task: Task, llm: dict) -> tuple[Task, float | Non
     try:
         if llm.get("scoring") == "expected":
             probs = client.first_token_probs(task.prompt, llm["n_probs"])
-            score, mass = prompts.expected_score(probs)
+            minus, p_minus = prompts.minus_token(probs)
+            after_minus = (client.first_token_probs(task.prompt + minus, llm["n_probs"])
+                           if p_minus >= 0.01 else None)
+            score, mass = prompts.expected_score(probs, after_minus)
             top = dict(sorted(probs.items(), key=lambda kv: -kv[1])[:8])
             raw = json.dumps({"number_mass": round(mass, 4),
                               "top": {k: round(v, 4) for k, v in top.items()}}, ensure_ascii=False)
