@@ -84,7 +84,8 @@ def _targets(args, paths: Paths) -> None:
     targets.run(paths, out=args.out, limit=limit or None, min_score=args.min_score,
                 include_private=not args.skip_private, posts_pages=args.posts,
                 followers_pages=args.followers, following_pages=args.following,
-                delay_ms=args.delay_ms, need=args.need, randomized=args.randomized)
+                delay_ms=args.delay_ms, need=args.need, randomized=args.randomized,
+                for_media=args.for_media, for_owners=args.for_owner)
 
 
 def _browse(args, paths: Paths) -> None:
@@ -174,6 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reshuffle", action="store_true",
                    help="only reorder the targets already in the output file, without selecting new "
                         "ones from the database (all other selection options are ignored)")
+    p.add_argument("--for-media", nargs="+", metavar="CODE",
+                   help="only users who liked / commented on / reposted these posts (shortcode, URL or "
+                        "media_pk) – e.g. with --need follows to improve 'analyze activation' coverage")
+    p.add_argument("--for-owner", nargs="+", metavar="USERNAME",
+                   help="only users who interacted with any post of these accounts")
     p.add_argument("--randomized", action="store_true",
                    help="random order weighted by score (higher scores tend to come first) instead "
                         "of strict score ranking; applied to all candidates before --limit")

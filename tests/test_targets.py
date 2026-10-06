@@ -143,3 +143,19 @@ def test_reshuffle_reorders_existing_file_only(project):
     shuffled = json.loads(out.read_text(encoding="utf-8"))
     assert {t["user_id"] for t in shuffled["targets"]} == {t["user_id"] for t in doc["targets"]}
     assert shuffled["order"] == "randomized"
+
+
+def test_for_media_limits_to_interacting_users(project):
+    from conftest import SHORTCODE
+    build_dataset(project)
+    ids = {t["user_id"] for t in targets.build(project, limit=None, for_media=[SHORTCODE])["targets"]}
+    assert ids and ids <= {FAN, COMMENTER}                  # likers / commenters, never the owner
+    by_owner = {t["user_id"] for t in targets.build(project, limit=None, for_owners=["owner_account"])["targets"]}
+    assert ids <= by_owner and OWNER not in by_owner
+
+
+def test_for_media_unknown_code(project):
+    import pytest
+    build_dataset(project)
+    with pytest.raises(SystemExit):
+        targets.build(project, for_media=["nope"])

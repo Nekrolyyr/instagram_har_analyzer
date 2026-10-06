@@ -61,9 +61,8 @@ def test_coauthor_is_author_not_primary(graph):
 
 
 def test_mentioned_users_optional(graph):
-    with store.opened(graph) as conn:
-        pass
     import sqlite3
+
     conn = sqlite3.connect(graph.dataset_db)
     conn.execute("INSERT INTO mentions (source_type, source_pk, media_pk, author_id, mentioned_username, "
                  "mentioned_user_id) VALUES ('comment', 'c1', 'P1', 'D', 'x2', 'X2')")

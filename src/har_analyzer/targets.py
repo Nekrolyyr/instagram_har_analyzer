@@ -148,13 +148,48 @@ def viewer_ids(paths: Paths) -> set[str]:
         conn.close()
 
 
+def interacting_users(paths: Paths, media: list[str] | None = None, owners: list[str] | None = None) -> set[str]:
+    """Users who liked, commented on or reposted the given posts (shortcode, URL or media_pk) or any
+    post of the given accounts – the primary users of ``analyze activation``. Authors are excluded."""
+    conn = connect(paths.dataset_db)
+    pks, unknown = set(), []
+    for ref in media or []:
+        ref = ref.strip().rstrip("/").rsplit("/", 1)[-1]
+        found = {r[0] for r in conn.execute("SELECT media_pk FROM media WHERE code = ? OR media_pk = ?", (ref, ref))}
+        pks |= found
+        unknown += [] if found else [ref]
+    for name in owners or []:
+        name = name.strip().lstrip("@").lower()
+        found = {r[0] for r in conn.execute(
+            "SELECT m.media_pk FROM media m JOIN users u ON u.user_id = m.owner_id WHERE lower(u.username) = ? "
+            "UNION SELECT a.media_pk FROM media_authors a JOIN users u USING (user_id) WHERE lower(u.username) = ?",
+            (name, name))}
+        pks |= found
+        unknown += [] if found else [name]
+    if unknown:
+        conn.close()
+        raise SystemExit(f"not in the dataset (or no posts): {', '.join(unknown)}")
+    marks = ",".join("?" * len(pks))
+    users = {r[0] for r in conn.execute(
+        f"SELECT user_id FROM likes WHERE media_pk IN ({marks}) UNION SELECT user_id FROM comments "
+        f"WHERE media_pk IN ({marks}) UNION SELECT user_id FROM reposts WHERE media_pk IN ({marks})",
+        [*pks] * 3)}
+    authors = {r[0] for r in conn.execute(
+        f"SELECT owner_id FROM media WHERE media_pk IN ({marks}) "
+        f"UNION SELECT user_id FROM media_authors WHERE media_pk IN ({marks})", [*pks] * 2)}
+    conn.close()
+    return users - authors
+
+
 def select_targets(paths: Paths, limit: int | None = None, min_score: int = 1,
                    include_private: bool = True, excluded: set[str] = frozenset(),
-                   need: str = "profile") -> list[dict]:
+                   need: str = "profile", only: set[str] | None = None) -> list[dict]:
     conn = connect(paths.dataset_db)
     targets = []
     for row in conn.execute(SCORE_SQL.format(need=NEED_SQL[need]), (min_score,)):
         if row["user_id"] in excluded or (row["is_private"] and not include_private):
+            continue
+        if only is not None and row["user_id"] not in only:
             continue
         targets.append({"user_id": row["user_id"], "username": row["username"],
                         "is_private": row["is_private"], "score": row["score"]})
@@ -190,11 +225,13 @@ def order_targets(targets: list[dict], randomized: bool = False, limit: int | No
 def build(paths: Paths, limit: int | None = 300, min_score: int = 1, include_private: bool = True,
           posts_pages: int = 1, followers_pages: int = 1, following_pages: int = 1,
           delay_ms: list[int] | None = None, need: str = "profile", randomized: bool = False,
-          rng: random.Random | None = None) -> dict:
+          rng: random.Random | None = None, for_media: list[str] | None = None,
+          for_owners: list[str] | None = None) -> dict:
     excluded = viewer_ids(paths)
+    only = interacting_users(paths, for_media, for_owners) if (for_media or for_owners) else None
     # Randomized: shuffle all candidates first so the limit does not always keep the top scores.
     selected = select_targets(paths, None if randomized else limit, min_score, include_private,
-                              excluded, need)
+                              excluded, need, only)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "need": need,
