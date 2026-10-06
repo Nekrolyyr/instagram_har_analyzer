@@ -25,7 +25,7 @@ Or run the stages one by one:
 |---|---|---|
 | `har-analyzer frames [files…] [--force]` | `data/01_frames.sqlite` | Incremental. Files and frames already ingested are skipped. |
 | `har-analyzer filter [--rebuild] [--report-unknown [--samples]]` | `data/02_filtered.sqlite` | Incremental. Use `--rebuild` after changing rules. |
-| `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
+| `har-analyzer restructure [--no-whitelist] [--suggest-whitelist]` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. Keeps only posts by the accounts in `post_whitelist.txt` (see below). |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
 | `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES] [--randomized] [--reshuffle]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. `--randomized` uses a random order weighted by score instead; `--reshuffle` only reorders the targets already in the file without querying the database. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
@@ -36,6 +36,23 @@ The filter logs a **doc_id drift** warning when a known GraphQL query arrives wi
 extractor still produces data.
 
 (`python -m har_analyzer …` works the same.)
+
+### Post whitelist (official GSF accounts)
+
+If `post_whitelist.txt` exists in the project root, `restructure` (and therefore `ingest`) keeps only
+posts whose owner or a co-author is listed, together with their comments, likes, reposts and tags.
+Users, follows and related accounts are always kept. The file has one username per line, `#` starts a
+comment, and renamed accounts match by their old name as well. Changing the list only needs
+`har-analyzer restructure`, not a new ingest.
+
+```bash
+har-analyzer restructure --suggest-whitelist > post_whitelist.txt   # candidates by name – review!
+har-analyzer restructure                                            # apply it
+har-analyzer check --update                                         # the dataset shrinks once
+```
+
+`--no-whitelist` builds the unfiltered dataset. `build_info` records the whitelist hash and the
+dropped counts.
 
 ## Pipeline
 

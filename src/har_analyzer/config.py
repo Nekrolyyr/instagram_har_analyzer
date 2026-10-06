@@ -50,3 +50,7 @@ class Paths:
     @property
     def export(self) -> Path:
         return self.data / "export"
+
+    @property
+    def whitelist(self) -> Path:
+        return self.root / "post_whitelist.txt"

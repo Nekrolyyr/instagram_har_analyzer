@@ -35,7 +35,17 @@ def _inspect(args, paths: Paths) -> None:
 def _restructure(args, paths: Paths) -> None:
     from .restructure import pipeline
 
-    pipeline.run(paths)
+    if args.suggest_whitelist:
+        from .common.db import connect
+        from .restructure import whitelist
+
+        if not paths.dataset_db.exists():
+            raise SystemExit(f"{paths.dataset_db} not found – run 'har-analyzer ingest' first")
+        conn = connect(paths.dataset_db)
+        print("\n".join(whitelist.suggest(conn, whitelist.load(paths.whitelist))))
+        conn.close()
+        return
+    pipeline.run(paths, whitelist=not args.no_whitelist)
 
 
 def _export(args, paths: Paths) -> None:
@@ -97,7 +107,7 @@ def _ingest(args, paths: Paths) -> None:
 
     ingest.run(paths, force=args.force)
     engine.run(paths, rebuild=args.rebuild)
-    restructure.run(paths)
+    restructure.run(paths, whitelist=not args.no_whitelist)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -124,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_inspect)
 
     p = sub.add_parser("restructure", help="stage 3: filtered frames -> dataset (full rebuild)")
+    p.add_argument("--no-whitelist", action="store_true",
+                   help="keep the posts of all accounts (ignore post_whitelist.txt)")
+    p.add_argument("--suggest-whitelist", action="store_true",
+                   help="print candidate GSF accounts in post_whitelist.txt format (review before use) "
+                        "instead of rebuilding")
     p.set_defaults(func=_restructure)
 
     p = sub.add_parser("export", help="export the dataset (csv | parquet | graphml)")
@@ -185,6 +200,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("ingest", help="run all stages: frames, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
     p.add_argument("--rebuild", action="store_true", help="re-filter all frames")
+    p.add_argument("--no-whitelist", action="store_true",
+                   help="keep the posts of all accounts (ignore post_whitelist.txt)")
     p.set_defaults(func=_ingest)
 
     return parser

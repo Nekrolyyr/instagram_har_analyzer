@@ -10,6 +10,7 @@ from ..config import Paths
 from ..frames.store import iter_frame_rows, row_to_frame
 from .extractors import DEFAULT_PRIORITY, HANDLERS, PRIORITY
 from .mentions import build_mentions
+from . import whitelist as post_whitelist
 from .resolver import resolve_username_likes
 from .writer import DatasetWriter
 
@@ -47,7 +48,7 @@ def load_schema() -> str:
     return resources.files("har_analyzer.restructure").joinpath("schema.sql").read_text(encoding="utf-8")
 
 
-def run(paths: Paths) -> dict[str, int]:
+def run(paths: Paths, whitelist: bool = True) -> dict[str, int]:
     src = connect(paths.filtered_db)
     dst = connect(paths.dataset_db)
     dst.executescript(load_schema())
@@ -70,11 +71,14 @@ def run(paths: Paths) -> dict[str, int]:
             writer.error(frame, row["rule_id"], f"{type(exc).__name__}: {exc}")
 
     resolved, unresolved = resolve_username_likes(dst, viewer_ids)
+    # Before the mentions, so they only come from the remaining comments and captions.
+    whitelist_info = post_whitelist.run(dst, paths.whitelist) if whitelist else {"whitelist": "disabled"}
     mentions, mentions_resolved = build_mentions(dst, viewer_names)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     dst.executemany("INSERT OR REPLACE INTO build_info VALUES (?, ?)", [
         ("built_at", now), ("version", __version__), ("frames", str(len(rows))),
         ("viewer_ids_excluded", ",".join(sorted(viewer_ids))),
+        *whitelist_info.items(),
     ])
     dst.commit()
 
