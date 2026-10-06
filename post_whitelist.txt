@@ -1,0 +1,84 @@
+# Official Global Sumud Flotilla accounts. Posts by every other account are dropped in
+# 'har-analyzer restructure' (and 'ingest'). One username per line, '#' starts a comment.
+# Built 2026-10-06 from the dataset: the main account plus all delegation accounts named
+# <country/region>_globalsumud (and spelling variants). Accounts with 0 posts in the dataset are
+# listed too, so their posts are kept once they are captured.
+
+# ---------------------------------------------------------------- main account
+globalsumudflotilla              # verified, ~3M followers
+
+# ---------------------------------------------------------------- national / regional delegations
+ace_globalsumud                  # followed by @globalsumudflotilla
+andalucia_globalsumud
+aotearoanz_globalsumud           # Global Sumud Aotearoa Delegation
+argentina.globalsumud
+austria_globalsumud              # followed by @globalsumudflotilla
+belgium_globalsumud              # followed by @globalsumudflotilla
+brasil_globalsumud
+calabria_globalsumud
+campania_globalsumud
+canada.globalsumud               # two accounts both named "Global Sumud Canada"
+canada_globalsumud
+canariasglobalsumud
+catalunya_globalsumud
+chile_globalsumud                # followed by @globalsumudflotilla
+colombia_globalsumud             # verified, followed by @globalsumudflotilla
+cyprus_globalsumud
+eire_globalsumud
+emiliaromagna_globalsumud
+euskal_herria_global_sumud
+finland_globalsumud              # followed by @globalsumudflotilla
+france_globalsumud               # verified
+fvg_globalsumud                  # Friuli Venezia Giulia
+galiza_globalsumud
+germany_globalsumud              # verified, followed by @globalsumudflotilla
+global_sumud_sevilla_
+globalsumud_cordoba
+globalsumud_malaga
+globalsumudturkiye               # Global Sumud Filosu Türkiye
+gulf_globalsumud                 # Arabian Gulf, followed by @globalsumudflotilla
+hawaii_globalsumud               # followed by @globalsumudflotilla
+hungarian_globalsumud            # followed by @globalsumudflotilla
+india_globalsumud                # Indian Delegation
+italia_globalsumud               # official Italian delegation, followed by @globalsumudflotilla
+lazio_globalsumud
+levant_globalsumud
+lombardia_globalsumud
+luxembourg_globalsumud           # followed by @globalsumudflotilla
+malaysia_globalsumud
+morocco_globalsumud              # followed by @globalsumudflotilla
+netherlands_globalsumud
+norway_globalsumud               # followed by @globalsumudflotilla
+piemonte_globalsumudita
+poland_globalsumud               # followed by @globalsumudflotilla
+puglia_globalsumud
+sannio_globalsumud
+sardigna_globalsumud
+sicilia_globalsumud
+southafrica_globalsumud
+spain_globalsumud                # followed by @globalsumudflotilla
+suisse_globalsumud               # Suisse romande, followed by @globalsumudflotilla
+sweden_globalsumud               # followed by @globalsumudflotilla
+swiss_globalsumud                # followed by @globalsumudflotilla
+toscana_globalsumud
+tunisia_globalsumud
+uruguay_globalsumud              # followed by @globalsumudflotilla
+us_globalsumud                   # followed by @globalsumudflotilla
+veneto_globalsumud
+
+# ---------------------------------------------------------------- not added – decide manually
+# Coalition / partner accounts without the naming pattern:
+# humansofgsf                    # "Humans of the Global Sumud Flotilla", followed by @globalsumudflotilla
+# maghreb_sumud_organisation     # coalition partner, followed by @globalsumudflotilla
+# maghrebsumud.tn                # Maghreb Sumud Flotilla TN, 42 posts
+# wavesofsumud                   # followed by @globalsumudflotilla
+# climateflotilla                # followed by @globalsumudflotilla
+# sumudnusantaraofficial         # Sumud Nusantara (Malaysian coalition partner)
+# kuresel_sumud_filosu           # "GLOBAL SUMUD FLOTİLLA" (Turkish), unverified
+# gazafreedomflotilla            # Freedom Flotilla Coalition
+# Pattern matches that look personal or are unclear:
+# global.sumud.flotillaaysh      # "Aysh"
+# global_sumudflotilla           # unverified, no posts – possible copy of the main account
+# global_sumud_filo
+# globalsumud_72
+# globalsumudmovement

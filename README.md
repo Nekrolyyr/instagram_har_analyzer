@@ -257,24 +257,43 @@ har-analyzer analyze report --agreement data/label_sample.csv
 har-analyzer analyze comments                      # everything (Ctrl+C is safe, the next run resumes)
 ```
 
-By default (`scoring = "expected"`) the score is the probability-weighted mean of the number tokens
--5 … 5 the model would answer, so it has decimals. bloomz-1b7 answers "5" to almost everything, but
-its probabilities still rank hostile comments lower. The scores fall in a narrow band (about 4.2 to
-4.9 in the trial), so read them as a ranking, not as absolute values. `scoring = "argmax"` takes the
-single answer, restricted to -5 … 5 with a GBNF grammar. Prompt placeholders: `{subject}`, `{poster}`,
-`{poster_name}`, `{caption}`, `{comment}`, `{parent_comment}`. The caption comes first so llama.cpp
-can reuse the cached prefix for all comments of a post.
+Scores come from the model's probabilities, not from a single sampled answer:
+
+- **Prompts with `labels`** (the default sentiment prompt) score the answer words, e.g.
+  `labels = { positive = 5, negative = -5 }`: the score is the probability-weighted mean of the
+  words' values. This is what BLOOMZ was trained for.
+- **Prompts without `labels`** with `scoring = "expected"` (default) take the probability-weighted
+  mean of the number tokens -5 … 5. `scoring = "argmax"` takes the single answer, restricted to
+  -5 … 5 with a GBNF grammar. Small models answer "5" to almost everything, so avoid it there.
+
+The default sentiment prompt leaves out the post caption. In the prompt tuning on 454
+hand-labelled comments (ANALYSIS_PLAN.md §5.7) the caption made every comment look more supportive.
+A prompt table in `analysis.toml` replaces the default table completely (template and labels).
+Prompt placeholders: `{subject}`, `{poster}`, `{poster_name}`, `{caption}`, `{comment}`,
+`{parent_comment}`.
+
+| Model | Sentiment prompt | Hostile vs supportive ranked correctly |
+|---|---|---|
+| bloomz-1b7 | default (positive/negative) | 89 % |
+| bloomz-7b1-mt (largest BLOOMZ for 8 GB) | default (positive/negative) | 94 % |
+| Qwen2.5-7B-Instruct | context line + number (see below) | 95 % |
 
 **Recommended model:** Qwen2.5-7B-Instruct Q4_K_M (from `Qwen/Qwen2.5-7B-Instruct-GGUF`, 4.7 GB,
-fits an 8 GB GPU). In the model comparison (ANALYSIS_PLAN.md §5.6) it was the only model that used
-the whole −5 … +5 scale (hostile about −4, neutral questions about 0 to 2.5, support about +4.6).
-The bloomz models only rank comments. Qwen is a chat model, so it needs its chat template:
+fits an 8 GB GPU). It ranks best and is the only model that uses the whole −5 … +5 scale. Qwen is a
+chat model, so it needs its chat template and its own sentiment prompt (it answers the
+positive/negative question with a sentence):
 
 ```toml
 # analysis.toml
 [llm]
 model_label = "qwen2.5-7b-instruct-q4_k_m"
 prompt_format = "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+
+[comments.prompts.sentiment]
+template = """The Global Sumud Flotilla is a civilian boat mission that tries to bring aid to Gaza and break the Israeli blockade.
+Comment on a post by the flotilla: "{comment}"
+On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about the flotilla?
+Answer with one number."""
 ```
 
 ```bash

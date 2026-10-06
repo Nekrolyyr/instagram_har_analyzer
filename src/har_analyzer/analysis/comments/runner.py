@@ -38,6 +38,7 @@ class Task:
     prompt_hash: str
     prompt: str | None          # None = skipped without asking the model
     skip_reason: str = ""
+    labels: dict | None = None  # answer words -> score (label scoring)
 
 
 def select_comments(conn, media_pks: list[str] | None, limit: int | None) -> list[dict]:
@@ -58,13 +59,19 @@ def current_prompts(cfg: dict) -> dict[str, tuple[str, str]]:
         if not spec or not spec.get("template") or spec.get("enabled") is False:
             continue
         prompts.check_template(dim, spec["template"])
-        out[dim] = (spec["template"], prompts.prompt_hash(dim, spec["template"], subject, cfg["llm"]))
+        out[dim] = (spec["template"],
+                    prompts.prompt_hash(dim, spec["template"], subject, cfg["llm"], spec.get("labels")))
     return out
+
+
+def prompt_labels(cfg: dict) -> dict[str, dict | None]:
+    return {dim: (spec or {}).get("labels") for dim, spec in cfg["comments"]["prompts"].items()}
 
 
 def build_tasks(rows: list[dict], cfg: dict, active: dict[str, tuple[str, str]], done: set[tuple]) -> list[Task]:
     subject, llm = cfg["comments"]["subject"], cfg["llm"]
     skip_empty = cfg["comments"]["skip_without_letters"]
+    labels = prompt_labels(cfg)
     tasks = []
     for row in rows:
         for dim, (template, phash) in active.items():
@@ -77,7 +84,8 @@ def build_tasks(rows: list[dict], cfg: dict, active: dict[str, tuple[str, str]],
             elif dim == "relevance_parent" and not row["parent_text"]:
                 tasks.append(Task(row, dim, phash, None, "parent comment not captured"))
             else:
-                tasks.append(Task(row, dim, phash, prompts.render(template, row, subject, llm)))
+                tasks.append(Task(row, dim, phash, prompts.render(template, row, subject, llm),
+                                  labels=labels.get(dim)))
     return tasks
 
 
@@ -95,8 +103,10 @@ def _done(conn, active: dict, redo: bool, retry_errors: bool) -> set[tuple]:
 
 def _register_prompts(conn, active: dict, cfg: dict) -> None:
     now = store.now()
-    settings = json.dumps({k: cfg["llm"].get(k) for k in prompts.HASHED_LLM_KEYS}, ensure_ascii=False)
+    labels = prompt_labels(cfg)
     for dim, (template, phash) in active.items():
+        settings = json.dumps({**{k: cfg["llm"].get(k) for k in prompts.HASHED_LLM_KEYS},
+                               "labels": labels.get(dim)}, ensure_ascii=False)
         conn.execute("INSERT OR IGNORE INTO prompts VALUES (?, ?, ?, ?, ?, ?)",
                      (phash, dim, template, settings, now, now))
         conn.execute("UPDATE prompts SET last_used_at = ? WHERE prompt_hash = ?", (now, phash))
@@ -107,6 +117,14 @@ def _rate(client: LlamaClient, task: Task, llm: dict) -> tuple[Task, float | Non
     start = time.perf_counter()
     elapsed = lambda: int((time.perf_counter() - start) * 1000)  # noqa: E731
     try:
+        if task.labels:
+            probs = client.first_token_probs(task.prompt, llm["n_probs"])
+            score, mass = prompts.label_score(probs, task.labels)
+            top = dict(sorted(probs.items(), key=lambda kv: -kv[1])[:8])
+            raw = json.dumps({"label_mass": round(mass, 4),
+                              "top": {k: round(v, 4) for k, v in top.items()}}, ensure_ascii=False)
+            ok = score is not None and mass >= llm["min_number_mass"]
+            return task, score if ok else None, "ok" if ok else "error", raw, elapsed()
         if llm.get("scoring") == "expected":
             probs = client.first_token_probs(task.prompt, llm["n_probs"])
             after_sign = {sign: client.first_token_probs(task.prompt + token, llm["n_probs"])

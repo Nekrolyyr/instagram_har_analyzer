@@ -52,10 +52,12 @@ def _fill(template: str, row: dict, subject: str, llm: dict) -> str:
     )
 
 
-def prompt_hash(dimension: str, template: str, subject: str, llm: dict) -> str:
+def prompt_hash(dimension: str, template: str, subject: str, llm: dict, labels: dict | None = None) -> str:
     settings = {k: llm.get(k) for k in HASHED_LLM_KEYS}
-    payload = json.dumps({"dimension": dimension, "template": template, "subject": subject,
-                          "settings": settings}, sort_keys=True, ensure_ascii=False)
+    payload = {"dimension": dimension, "template": template, "subject": subject, "settings": settings}
+    if labels:
+        payload["labels"] = labels
+    payload = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
@@ -100,6 +102,25 @@ def expected_score(probs: dict[str, float], after_sign: dict[int, dict[str, floa
         if digit is not None:
             mass += p_sign
             total += p_sign * sign * digit
+    return (round(total / mass, 3) if mass else None), mass
+
+
+def label_score(probs: dict[str, float], labels: dict[str, float]) -> tuple[float | None, float]:
+    """Expected value over answer words: ``labels`` maps a word to its score (e.g. positive = 5).
+
+    A token counts for a word if it is a prefix of the word (at least 3 letters, as tokenizers split
+    words) or starts with it. Returns the score and the probability mass on the answer words."""
+    words = {w.lower(): v for w, v in labels.items()}
+    mass, total = 0.0, 0.0
+    for token, p in probs.items():
+        t = token.strip().lower()
+        if not t:
+            continue
+        for word, value in words.items():
+            if (word.startswith(t) and len(t) >= min(3, len(word))) or t.startswith(word):
+                mass += p
+                total += p * value
+                break
     return (round(total / mass, 3) if mass else None), mass
 
 

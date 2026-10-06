@@ -359,6 +359,50 @@ supportive comment scores higher (0.5 = chance, 1.0 = perfect ranking).
   emits "+" / "-" and the digit separately).
 - Recommendation: Qwen2.5-7B-Instruct with `scoring = "expected"`.
 
+### 5.7 Sentiment prompt tuning (2026-10-06)
+
+**Reference set.** 454 comments under whitelisted posts, labelled by reading them: 181 hostile, 44
+neutral and 229 supportive. 63 of the supportive comments attack Israel, governments or politicians
+while backing the flotilla (the "tricky" target-confusion cases). Hostile comments were found with
+multilingual keyword searches, the rest with random and question samples. Split 50/50 by comment id:
+"dev" for tuning, "test" held out. Labels and tools are in `data/prompt_tuning/` (git-ignored, since
+they contain comment ids). `prompt_eval.py` sends variants to llama-server and caches the scores.
+
+**Metrics.** AUC S>H is the share of (supportive, hostile) pairs ranked correctly, and T>H the same
+for the tricky cases. rho is the Spearman correlation with the 3-class labels.
+
+| Model | Prompt | S>H | N>H | T>H | rho |
+|---|---|---|---|---|---|
+| bloomz-1b7 | old default (caption, −5 … 5 number) | 0.793 | 0.716 | 0.525 | 0.488 |
+| bloomz-1b7 | no caption, number | 0.883 | 0.810 | 0.679 | 0.641 |
+| bloomz-1b7 | **new default** (no caption, positive/negative words) | 0.887 | 0.837 | 0.705 | 0.652 |
+| bloomz-1b7 | best two-prompt z-score ensemble | 0.899 | 0.821 | 0.713 | 0.674 |
+| bloomz-7b1-mt | old default | 0.914 | 0.877 | 0.737 | 0.705 |
+| bloomz-7b1-mt | **new default** | **0.938** | 0.910 | **0.814** | **0.740** |
+| Qwen2.5-7B | old default | 0.934 | 0.951 | 0.779 | 0.756 |
+| Qwen2.5-7B | **context line, no caption, number** (`analysis.toml`) | **0.947** | **0.959** | **0.816** | **0.777** |
+| Qwen2.5-7B | new default (positive/negative) | – | – | – | – (answers in prose, 158 unscored) |
+
+Findings:
+- **The caption hurts.** Every supportive caption pulls the score of every comment upwards. Dropping
+  it was the biggest single gain (bloomz-1b7 S>H 0.79 → 0.88).
+- **For BLOOMZ, answer words beat numbers.** Scoring "positive"/"negative" via `labels` (xP3-style
+  sentiment question) is slightly better than the −5 … 5 question, and puts neutral comments in the
+  middle (means for bloomz-7b1-mt: hostile −3.1, neutral +0.9, supportive +2.6).
+- **No gain from:** few-shot examples, a background sentence about the flotilla (BLOOMZ), an
+  instruction that "criticism of Israel counts as support" (worse for both bloomz models), other
+  answer words (supportive/hostile, good/bad, for/against), or "the flotilla and its activists".
+  Wording tweaks that won on dev (e.g. adding "Answer:" or the poster) did not hold on the test half.
+- **Ensembles:** the best two-prompt average adds about 0.01 AUC for bloomz-1b7 at twice the cost.
+  Not implemented.
+- **bloomz-1b7's remaining weakness is language:** Turkish prayers ("Rabbimiz korusun sizi" – may
+  our Lord protect you) still rank among the most negative comments. bloomz-7b1-mt does not have
+  this problem.
+- **Ranking: Qwen2.5-7B ≥ bloomz-7b1-mt > bloomz-1b7.** The best BLOOMZ setup (7b1-mt, new prompt)
+  is close to Qwen's old default.
+- Relevance prompts were not tuned (there are no relevance labels). They still include the caption,
+  which relevance needs by definition.
+
 ## 6. `analyze communities`: cosine similarity
 
 ### 6.1 User vector

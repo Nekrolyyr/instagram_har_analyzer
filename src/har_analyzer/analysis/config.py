@@ -42,11 +42,16 @@ batch_size = 50                    # commit results every N ratings
 
 # Placeholders: {subject} {poster} {poster_name} {caption} {comment} {parent_comment}
 # Put the parts shared by many comments (caption) first: llama.cpp caches the common prefix.
+# A prompt with 'labels' is scored by the probabilities of those answer words (first token, matched
+# by prefix), score = sum(p * value) / sum(p); without 'labels' the answer is a number (see scoring).
+# A prompt table in analysis.toml replaces the default table completely (template and labels).
+#
+# Sentiment: tuned for BLOOMZ on 454 hand-labelled comments (ANALYSIS_PLAN.md 5.7). Without the
+# caption and with positive/negative answer words it ranks far better than the -5 … 5 question.
 [comments.prompts.sentiment]
-template = """Post by @{poster}: "{caption}"
-Comment: "{comment}"
-On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about {subject}?
-Answer with one number."""
+template = """Comment on a post by the Global Sumud Flotilla: "{comment}"
+What is the attitude of this comment towards the flotilla: positive or negative?"""
+labels = { positive = 5, negative = -5 }
 
 [comments.prompts.relevance]
 template = """Post by @{poster}: "{caption}"
@@ -101,7 +106,12 @@ def load(root: Path) -> dict:
     if not path.exists():
         return copy.deepcopy(DEFAULTS)
     with path.open("rb") as fh:
-        return _merge(DEFAULTS, tomllib.load(fh))
+        user = tomllib.load(fh)
+    cfg = _merge(DEFAULTS, user)
+    # A prompt table replaces the default one: otherwise default 'labels' would stick to a new template.
+    for dim, spec in user.get("comments", {}).get("prompts", {}).items():
+        cfg["comments"]["prompts"][dim] = copy.deepcopy(spec)
+    return cfg
 
 
 def write_default(root: Path) -> Path:

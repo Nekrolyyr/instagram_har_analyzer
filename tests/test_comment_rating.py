@@ -71,9 +71,43 @@ def data(tmp_path, llama):
                   ("c2", "P1", "U", "c1", "I agree"),
                   ("c3", "P1", "U", None, "🙏🇵🇸 @someone"),
                   ("c4", "P1", "U", "missing", "reply to a lost comment")])
-    (tmp_path / "analysis.toml").write_text(f'[llm]\nurl = "{llama.url}"\nparallel = 2\nmax_caption_chars = 30\n',
-                                            encoding="utf-8")
+    # A numeric sentiment prompt (the default one uses answer words, see test_label_scoring_default_prompt).
+    (tmp_path / "analysis.toml").write_text(
+        f'[llm]\nurl = "{llama.url}"\nparallel = 2\nmax_caption_chars = 30\n'
+        '[comments.prompts.sentiment]\n'
+        'template = """Post by @{poster}: "{caption}"\nComment: "{comment}"\n'
+        'On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about {subject}?\n'
+        'Answer with one number."""\n',
+        encoding="utf-8")
     return paths
+
+
+def test_label_scoring_default_prompt(data, llama):
+    llama.answers["attitude of this comment"] = "positive"   # fake: 80 % " positive", 20 % " 5"
+    toml = data.root / "analysis.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").split("[comments.prompts.sentiment]")[0], encoding="utf-8")
+    runner.run(data)
+    got = scores(data)
+    assert got[("c1", "sentiment")] == (5.0, "ok")            # only answer words count, " 5" is ignored
+    sent = next(p for p in llama.prompts if "attitude of this comment" in p["prompt"])
+    assert 'Global Sumud Flotilla: "Great mission"' in sent["prompt"] and "Line one" not in sent["prompt"]
+    with store.opened(data) as conn:
+        labels = conn.execute("SELECT settings FROM prompts WHERE dimension = 'sentiment'").fetchone()[0]
+    assert '"positive": 5' in labels
+
+
+def test_label_score_and_prompt_tables_replace_defaults(tmp_path):
+    from har_analyzer.analysis import config
+
+    assert prompts.label_score({" positive": 0.6, " negative": 0.2, " neutral": 0.2},
+                               {"positive": 5, "negative": -5}) == (2.5, pytest.approx(0.8))
+    assert prompts.label_score({" pos": 0.5, "Negative": 0.5}, {"positive": 5, "negative": -5}) == (0.0, 1.0)
+    assert prompts.label_score({" The": 1.0}, {"positive": 5, "negative": -5}) == (None, 0.0)
+    (tmp_path / "analysis.toml").write_text('[comments.prompts.sentiment]\ntemplate = "N: {comment}"\n',
+                                            encoding="utf-8")
+    spec = config.load(tmp_path)["comments"]["prompts"]["sentiment"]
+    assert spec == {"template": "N: {comment}"}               # default labels are not merged in
+    assert "labels" in config.DEFAULTS["comments"]["prompts"]["sentiment"]
 
 
 def scores(paths):
