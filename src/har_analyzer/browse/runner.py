@@ -199,7 +199,7 @@ def _run_queue(queue: list[dict], opts: BrowseOptions, progress: Progress, pacer
         log.warning("interrupted – progress up to the last finished profile is saved")
         code = 130
     finally:
-        log.info("Save the HAR in Network Logger now, move it into source/ and run 'har-analyzer run-all'.")
+        log.info("Save the HAR in Network Logger now, move it into source/ and run 'har-analyzer ingest'.")
         if driver is not None:
             drv.disconnect(driver)
     return code

@@ -11,6 +11,7 @@ collector builds them itself, only their page counts are options here.
 
 import json
 import logging
+import random
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -163,10 +164,37 @@ def select_targets(paths: Paths, limit: int | None = None, min_score: int = 1,
     return targets
 
 
+def weighted_shuffle(targets: list[dict], rng: random.Random | None = None) -> list[dict]:
+    """Random order in which a user comes early with a probability proportional to their score.
+
+    Weighted sampling without replacement (Efraimidis-Spirakis: sort by ``u ** (1 / score)``);
+    users with score 0 go to the end in random order.
+    """
+    rng = rng or random.Random()
+    shuffled = list(targets)
+    rng.shuffle(shuffled)               # random order among the score-0 users (the sort is stable)
+    return sorted(shuffled, reverse=True,
+                  key=lambda t: rng.random() ** (1 / t["score"]) if t["score"] > 0 else 0.0)
+
+
+def order_targets(targets: list[dict], randomized: bool = False, limit: int | None = None,
+                  rng: random.Random | None = None) -> list[dict]:
+    """Score ranking (default) or score-weighted random order, cut to ``limit`` afterwards."""
+    if randomized:
+        targets = weighted_shuffle(targets, rng)
+    else:
+        targets = sorted(targets, key=lambda t: (-t["score"], t["user_id"]))
+    return targets[:limit] if limit else targets
+
+
 def build(paths: Paths, limit: int | None = 300, min_score: int = 1, include_private: bool = True,
           posts_pages: int = 1, followers_pages: int = 1, following_pages: int = 1,
-          delay_ms: list[int] | None = None, need: str = "profile") -> dict:
+          delay_ms: list[int] | None = None, need: str = "profile", randomized: bool = False,
+          rng: random.Random | None = None) -> dict:
     excluded = viewer_ids(paths)
+    # Randomized: shuffle all candidates first so the limit does not always keep the top scores.
+    selected = select_targets(paths, None if randomized else limit, min_score, include_private,
+                              excluded, need)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "need": need,
@@ -175,14 +203,32 @@ def build(paths: Paths, limit: int | None = 300, min_score: int = 1, include_pri
         "options": {**DEFAULT_OPTIONS, "posts_pages": posts_pages,
                     "followers_pages": followers_pages, "following_pages": following_pages,
                     "delay_ms": delay_ms or DEFAULT_OPTIONS["delay_ms"]},
-        "targets": select_targets(paths, limit, min_score, include_private, excluded, need),
+        "order": "randomized" if randomized else "score",
+        "targets": order_targets(selected, randomized, limit, rng),
     }
 
 
-def run(paths: Paths, out: Path | None = None, **kwargs) -> Path:
-    if not paths.dataset_db.exists():
-        raise SystemExit(f"{paths.dataset_db} not found – run 'har-analyzer run-all' first")
+def reshuffle(path: Path, randomized: bool = False, limit: int | None = None,
+              rng: random.Random | None = None) -> dict:
+    """Reorder the targets already in ``path`` without selecting new ones from the database."""
+    if not path.exists():
+        raise SystemExit(f"{path} not found – run 'har-analyzer targets' without --reshuffle first")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["targets"] = order_targets(doc.get("targets", []), randomized, limit, rng)
+    doc["order"] = "randomized" if randomized else "score"
+    doc["reshuffled_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return doc
+
+
+def run(paths: Paths, out: Path | None = None, reshuffle_only: bool = False, **kwargs) -> Path:
     out = out or paths.data / "targets.json"
+    if reshuffle_only:
+        doc = reshuffle(out, kwargs.get("randomized", False), kwargs.get("limit"), kwargs.get("rng"))
+        out.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+        log.info("%d targets in %s reordered (%s)", len(doc["targets"]), out, doc["order"])
+        return out
+    if not paths.dataset_db.exists():
+        raise SystemExit(f"{paths.dataset_db} not found – run 'har-analyzer ingest' first")
     doc = build(paths, **kwargs)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")

@@ -16,19 +16,19 @@ python -m venv .venv
 Put the captures in `source/` and run:
 
 ```bash
-har-analyzer run-all                     # = ingest + filter + restructure
+har-analyzer ingest                      # = frames + filter + restructure
 ```
 
 Or run the stages one by one:
 
 | Command | Output | Notes |
 |---|---|---|
-| `har-analyzer ingest [files…] [--force]` | `data/01_frames.sqlite` | Incremental. Files and frames already ingested are skipped. |
+| `har-analyzer frames [files…] [--force]` | `data/01_frames.sqlite` | Incremental. Files and frames already ingested are skipped. |
 | `har-analyzer filter [--rebuild] [--report-unknown [--samples]]` | `data/02_filtered.sqlite` | Incremental. Use `--rebuild` after changing rules. |
 | `har-analyzer restructure` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
-| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
+| `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES] [--randomized] [--reshuffle]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. `--randomized` uses a random order weighted by score instead; `--reshuffle` only reorders the targets already in the file without querying the database. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -70,7 +70,7 @@ profile (`profile_fetched = 0`) is missing. The collector fetches it from your l
    [`collector/ig_profile_collector.js`](collector/ig_profile_collector.js). In the panel, pick
    `data/targets.json`, click **Test 1** first, then **Start**.
 3. The collector saves `network-log-<time>_USER-collector.har` every 100 users and when it stops.
-   Move the files into `source/` and run `har-analyzer run-all`.
+   Move the files into `source/` and run `har-analyzer ingest`.
 4. Run `targets` again for the next batch. Users fetched in the meantime drop out of the list.
 
 Per user it sends `PolarisProfilePageContentQuery` and, for visible accounts, one or more
@@ -99,7 +99,7 @@ so the command writes no HAR itself. Details: [BROWSER_AUTOMATION_PLAN.md](BROWS
    run `har-analyzer browse`. It works in its own tab; leave that tab alone and keep the window visible.
 5. It runs unattended: no prompts and no long breaks, only short pauses between steps and profiles.
    Windows is kept awake (no sleep, display stays on) until the run ends; `--allow-sleep` turns
-   this off. Afterwards save the Network Logger HAR, move it into `source/` and run `har-analyzer run-all`.
+   this off. Afterwards save the Network Logger HAR, move it into `source/` and run `har-analyzer ingest`.
 
 A list stops at about the target (`--followers` / `--following`, default 100), at the profile's
 count, at the "Vorschläge für dich" section, when nothing loads any more (large accounts show

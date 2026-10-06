@@ -15,7 +15,7 @@ Developer Edition, open the follower list and scroll until about 100 followers h
 close it, open the "gefolgt" (following) list and do the same, then go on to the next profile.
 The **Network Logger** extension already running in that browser records everything as a HAR
 file, so the automation records nothing itself. The resulting `*.har` files go into `source/`
-and `har-analyzer run-all` ingests them like any manual capture.
+and `har-analyzer ingest` ingests them like any manual capture.
 
 This replaces the console collector's direct API calls (`collector/ig_profile_collector.js`)
 with real page use: real headers, real request order, and no hand-built `doc_id` templates.
@@ -196,7 +196,7 @@ pyproject.toml    optional dependency group  automation = ["selenium>=4.20"]
     but whose follow lists never were would be left out.
   - Add `targets --need follows`: select users without `follows` rows from the `followers_list` /
     `following_list` sources, with the same score order.
-  - Users fetched in the meantime drop out after `run-all` + `targets`, as now.
+  - Users fetched in the meantime drop out after `ingest` + `targets`, as now.
   - `browse_progress.json` only prevents repeats inside a series of runs.
 
 ### Tests
@@ -215,7 +215,7 @@ pyproject.toml    optional dependency group  automation = ["selenium>=4.20"]
 |---|---|---|
 | 0 – spike (manual + small script) | Start with `-marionette`, connect, open 3 profiles (small, medium, >100k followers, one private). Confirm Network Logger records the automation tab with response bodies. Check `navigator.webdriver`. Answer the questions in 4.3. Measure HAR size with autoplay off. | Selectors and stop signals confirmed; HAR of the spike ingests and gives `follows` rows |
 | 1 – implementation | `browse` package, CLI, `targets --need follows`, unit tests, README section | tests pass, `--dry-run` works on 5 targets |
-| 2 – trial run | 20 profiles, 1 batch; check stop reasons and `run-all` results (followers/following per profile ≈ min(100, count)) | numbers match, no blocks |
+| 2 – trial run | 20 profiles, 1 batch; check stop reasons and `ingest` results (followers/following per profile ≈ min(100, count)) | numbers match, no blocks |
 | 3 – normal use | batches of 20, at most ~150 profiles per day | — |
 
 **Fallback if Instagram reacts to `navigator.webdriver`** (login checks or blocks during phase 0

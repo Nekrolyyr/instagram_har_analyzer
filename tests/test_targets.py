@@ -104,3 +104,42 @@ def test_minimal_follow_list_har_adds_follows(project):
     edges = set(conn.execute("SELECT follower_id, followee_id FROM follows").fetchall())
     assert ("100000000010", FAN) in {tuple(r) for r in edges}
     assert (FAN, "100000000011") in {tuple(r) for r in edges}
+
+
+def test_weighted_shuffle_prefers_high_scores():
+    import random
+    rng = random.Random(0)
+    pool = [{"user_id": "high", "score": 100}, {"user_id": "low", "score": 1},
+            {"user_id": "zero", "score": 0}]
+    firsts = [targets.weighted_shuffle(pool, rng)[0]["user_id"] for _ in range(500)]
+    assert firsts.count("high") > 450 and "low" in firsts and "zero" not in firsts
+    assert sorted(t["user_id"] for t in targets.weighted_shuffle(pool, rng)) == ["high", "low", "zero"]
+
+
+def test_randomized_keeps_candidates_and_limit(project):
+    import random
+    build_dataset(project)
+    ranked = targets.build(project, limit=None)["targets"]
+    doc = targets.build(project, limit=None, randomized=True, rng=random.Random(1))
+    assert doc["order"] == "randomized"
+    assert sorted(t["user_id"] for t in doc["targets"]) == sorted(t["user_id"] for t in ranked)
+    assert len(targets.build(project, limit=1, randomized=True)["targets"]) == 1
+
+
+def test_reshuffle_reorders_existing_file_only(project):
+    import random
+    build_dataset(project)
+    out = targets.run(project, limit=None)
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    doc["targets"] = doc["targets"][:2][::-1]          # e.g. browse removed the finished ones
+    out.write_text(json.dumps(doc), encoding="utf-8")
+
+    targets.run(project, reshuffle_only=True)
+    reordered = json.loads(out.read_text(encoding="utf-8"))
+    assert [t["user_id"] for t in reordered["targets"]] == [t["user_id"] for t in doc["targets"][::-1]]
+    assert reordered["queries"] == doc["queries"] and reordered["order"] == "score"
+
+    targets.run(project, reshuffle_only=True, randomized=True, rng=random.Random(2))
+    shuffled = json.loads(out.read_text(encoding="utf-8"))
+    assert {t["user_id"] for t in shuffled["targets"]} == {t["user_id"] for t in doc["targets"]}
+    assert shuffled["order"] == "randomized"

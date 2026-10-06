@@ -9,7 +9,7 @@
  *   4. "Save HAR"  – download what has been collected so far (also done automatically)
  *   "Open 100 tabs" (click twice) opens the profile pages of the next 100 open targets, one tab
  *   each (needs pop-ups allowed for www.instagram.com); "↺" goes back one batch.
- * Move the downloaded *_USER-collector.har files into source/ and run `har-analyzer run-all`.
+ * Move the downloaded *_USER-collector.har files into source/ and run `har-analyzer ingest`.
  *
  * Per user: the profile (GraphQL), posts pages (GraphQL) and follower / following list pages
  * (REST GET /api/v1/friendships/{id}/followers|following/), each only for visible accounts and

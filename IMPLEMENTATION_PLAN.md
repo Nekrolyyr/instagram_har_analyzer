@@ -225,7 +225,7 @@ Instagram_HAR_analyzer/
 ├── source/                       # input *.har (gitignored)
 ├── data/                         # 01_frames / 02_filtered / 03_dataset .sqlite (gitignored)
 ├── src/har_analyzer/
-│   ├── cli.py                    # argparse: ingest | filter | restructure | run-all | inspect | export
+│   ├── cli.py                    # argparse: frames | filter | restructure | ingest | inspect | export
 │   ├── config.py                 # paths, versions, volatile-key lists
 │   ├── common/
 │   │   ├── db.py                 # connection helper, schema migration, WAL mode
@@ -280,7 +280,7 @@ Instagram_HAR_analyzer/
 2. `prefilter`: keep only `*.instagram.com` hosts with JSON/HTML responses. Drop `fbcdn`, `cdninstagram`, `graph.instagram.com` (logging), `facebook.com`, and paths such as `/ajax/bz`, `/ajax/bulk-route-definitions/`, `/ajax/navigation/`, `/ajax/bootloader-endpoint/`, `/logging_client_events`, `/error/*`, `/video/unified_cvc/`, `/rsrc.php/*`, `/btmanifest/*`, `/ws/*`, and `OPTIONS` requests.
 3. `body_decoder`, `classifier`, `html_preload`, `viewer`.
 4. `normalize` and `hashing`, then batch insert frames (1 000 per transaction) and record `ingested_files`.
-5. CLI `har-analyzer ingest [--source source/] [--force]` prints a summary: entries, prefiltered, frames new, duplicates.
+5. CLI `har-analyzer frames [--source source/] [--force]` prints a summary: entries, prefiltered, frames new, duplicates.
 - **Acceptance:** re-running on the same file adds 0 frames. Ingesting both sample files gives at most about 333 frames (332 API calls plus 1 HTML preload), and fewer after dedup. Peak memory stays under 500 MB for the 307 MB file.
 
 ### M2 – Filtering (1.5 d)
@@ -299,7 +299,7 @@ Instagram_HAR_analyzer/
 
 ### M4 – Export and convenience (1 d)
 - `export --format parquet|graphml`.
-- `run-all` runs the three stages in sequence.
+- `ingest` runs the three stages in sequence.
 - README with example queries (top commenters, follower overlap between profiles, co-liker network).
 
 ### M5 – Hardening (ongoing)
@@ -327,7 +327,7 @@ All milestones M0–M5 are implemented. Results on the two sample captures:
 
 - 219 unique frames were ingested. After filtering, 119 remain.
 - The dataset holds 986 users, 164 media, 54 comments, 367 follows, 162 likes, 566 media-author rows, 435 tags and 392 related-account rows, with 0 extract errors.
-- A full `run-all` takes about 5 s.
+- A full `ingest` takes about 5 s.
 - Peak memory while ingesting the 307 MB file is 58 MB.
 
 Deviations:

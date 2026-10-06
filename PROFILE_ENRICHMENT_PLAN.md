@@ -2,7 +2,7 @@
 
 Goal: for users that are already in the dataset but whose profile was never opened
 (`users.profile_fetched = 0`), fetch the profile data automatically. The result is a `.har`
-file in `source/` that `har-analyzer run-all` ingests like any browser capture.
+file in `source/` that `har-analyzer ingest` ingests like any browser capture.
 
 ## 1. Findings
 
@@ -68,7 +68,7 @@ that aren't preceded by a page navigation.
 ```
 har-analyzer targets  ──►  data/targets.json  ──►  collector (in the IG tab)  ──►  source/*_USER-collector.har
         ▲                  (users + query templates)       fetch() + build HAR                │
-        └───────────────────────── har-analyzer run-all ◄──────────────────────────────────────┘
+        └───────────────────────── har-analyzer ingest ◄──────────────────────────────────────┘
 ```
 
 ### 3.1 Analyzer side: new command `har-analyzer targets`
@@ -137,7 +137,7 @@ tab. Console code is not subject to the page's CSP. Steps:
    - A hard cap per run (`--limit` in `targets`, default 300).
    - Exponential backoff for `5xx` responses.
    - Progress (done user ids) in `localStorage`, so a reload can resume. The real resume source
-     is the dataset itself: after `run-all`, `targets` no longer lists users that were fetched.
+     is the dataset itself: after `ingest`, `targets` no longer lists users that were fetched.
 5. **Build the HAR**: for each request, push an entry with exactly the fields listed in §1.
    Additionally:
    - `log.creator = {"name": "har-analyzer-collector", "version": "1"}`
@@ -160,7 +160,7 @@ backup if the collector's own HAR export fails.
 har-analyzer targets --limit 300 --posts 1      # writes data/targets.json
 # Firefox Dev Edition, logged-in instagram.com tab → DevTools console → paste collector,
 # pick data/targets.json, Start. Wait for "done" or "stopped: rate limit".
-har-analyzer run-all                            # ingests the new *_USER-collector.har
+har-analyzer ingest                            # ingests the new *_USER-collector.har
 har-analyzer check                              # users.profile_fetched should increase
 ```
 
@@ -183,7 +183,7 @@ missing.
    `__comet_req`, `doc_id`, `variables` + headers) and check whether it returns `data.user`. This
    shows which `__*` parameters are really required, and it is the main technical risk.
 2. `har-analyzer targets` plus tests.
-3. Collector: tokens, a single request, HAR builder. Test with 5 users, then `run-all` and
+3. Collector: tokens, a single request, HAR builder. Test with 5 users, then `ingest` and
    check the result in `users`.
 4. Collector: loop, delays, guard rails, overlay, chunked saving, resume.
 5. Posts paging option.

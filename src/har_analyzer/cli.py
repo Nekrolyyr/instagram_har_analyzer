@@ -8,7 +8,7 @@ from .common import log
 from .config import Paths
 
 
-def _ingest(args, paths: Paths) -> None:
+def _frames(args, paths: Paths) -> None:
     from .ingest import pipeline
 
     files = [Path(f) for f in args.files] if args.files else None
@@ -65,10 +65,16 @@ def _delay_range(value: str) -> list[int]:
 def _targets(args, paths: Paths) -> None:
     from . import targets
 
-    targets.run(paths, out=args.out, limit=args.limit or None, min_score=args.min_score,
+    if args.reshuffle:
+        # Only the order (and an explicit --limit) applies to the existing file.
+        targets.run(paths, out=args.out, reshuffle_only=True, limit=args.limit or None,
+                    randomized=args.randomized)
+        return
+    limit = 300 if args.limit is None else args.limit
+    targets.run(paths, out=args.out, limit=limit or None, min_score=args.min_score,
                 include_private=not args.skip_private, posts_pages=args.posts,
                 followers_pages=args.followers, following_pages=args.following,
-                delay_ms=args.delay_ms, need=args.need)
+                delay_ms=args.delay_ms, need=args.need, randomized=args.randomized)
 
 
 def _browse(args, paths: Paths) -> None:
@@ -84,7 +90,7 @@ def _browse(args, paths: Paths) -> None:
         raise SystemExit(code)
 
 
-def _run_all(args, paths: Paths) -> None:
+def _ingest(args, paths: Paths) -> None:
     from .filter import engine
     from .ingest import pipeline as ingest
     from .restructure import pipeline as restructure
@@ -101,10 +107,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("ingest", help="stage 1: HAR files -> frames")
+    p = sub.add_parser("frames", help="stage 1: HAR files -> frames")
     p.add_argument("files", nargs="*", help="HAR files (default: source/*.har)")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
-    p.set_defaults(func=_ingest)
+    p.set_defaults(func=_frames)
 
     p = sub.add_parser("filter", help="stage 2: frames -> useful labelled frames")
     p.add_argument("--rebuild", action="store_true", help="re-evaluate all frames (after rule changes)")
@@ -132,7 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_check)
 
     p = sub.add_parser("targets", help="write data/targets.json for the in-browser profile collector")
-    p.add_argument("--limit", type=int, default=300, help="max. number of users (0 = all, default: 300)")
+    p.add_argument("--limit", type=int,
+                   help="max. number of users (0 = all, default: 300; with --reshuffle: keep all)")
     p.add_argument("--min-score", type=int, default=1,
                    help="skip users that appear less often in the dataset (default: 1)")
     p.add_argument("--skip-private", action="store_true", help="leave out accounts known to be private")
@@ -149,6 +156,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="profile: users without a full profile (console collector, default); "
                         "follows: users whose follower/following lists were never captured (browse)")
     p.add_argument("--out", type=Path, help="output file (default: data/targets.json)")
+    p.add_argument("--reshuffle", action="store_true",
+                   help="only reorder the targets already in the output file, without selecting new "
+                        "ones from the database (all other selection options are ignored)")
+    p.add_argument("--randomized", action="store_true",
+                   help="random order weighted by score (higher scores tend to come first) instead "
+                        "of strict score ranking; applied to all candidates before --limit")
     p.set_defaults(func=_targets)
 
     p = sub.add_parser("browse", help="open targets.json profiles and their follow lists in the running "
@@ -169,10 +182,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="let Windows sleep / turn off the display during the run (default: kept awake)")
     p.set_defaults(func=_browse)
 
-    p = sub.add_parser("run-all", help="run ingest, filter and restructure")
+    p = sub.add_parser("ingest", help="run all stages: frames, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
     p.add_argument("--rebuild", action="store_true", help="re-filter all frames")
-    p.set_defaults(func=_run_all)
+    p.set_defaults(func=_ingest)
 
     return parser
 
