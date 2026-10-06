@@ -1,5 +1,8 @@
 # Analysis module: plan
 
+Status: implemented (phases 0 to 7). The full comment rating run and the hand-labelled validation
+(phase 5) are still to be done, because they need the bloomz GGUF model and manual labels.
+
 Goal: a new package `har_analyzer.analysis` with one CLI command, `har-analyzer analyze`, and three
 subcommands that read the stage 3 dataset (`data/03_dataset.sqlite`) and write their results to a
 separate analysis database. Only posts by official Global Sumud Flotilla accounts are processed:
@@ -335,10 +338,10 @@ Users with fewer than `min_features` non-zero features after pruning are left ou
 
 ### 6.2 Similarity and threshold
 
-With L2-normalised rows, cosine similarity is a sparse matrix product, `S = X · Xᵀ`. It is computed in
-row blocks of about 2,000 users, and only pairs with `S ≥ threshold` are kept, so the dense n × n
-matrix is never built. At the current scale (about 3,700 eligible users with the default
-`min_features = 3`) this takes seconds.
+With L2-normalised vectors, cosine similarity is a dot product. It is computed over an inverted
+index (feature → users), so only users that share a feature are compared, and only pairs with a
+cosine of at least the threshold are kept. On the current data (5,468 eligible users with the
+default `min_features = 3`) this takes about 0.2 s in plain Python, so numpy/scipy are not needed.
 
 The pairs at or above the threshold form a weighted **similarity graph**. Communities come from it:
 
@@ -444,17 +447,16 @@ writes the exposure subgraph (owner, E₀, E₁ and E₂ with level attributes) 
 
 ### 7.5 Filling the data gap
 
-`targets --need follows --for-media CODE…` (or `--for-owner`) puts the E₁ users of the given posts
-at the top of the target list. `browse` then collects their follower lists, and running
-`ingest` + `analyze activation` again gives better coverage. The existing `targets` code needs about
-20 extra lines for this.
+`targets --need follows --for-media CODE…` (or `--for-owner`) limits the target list to the E₁
+users of the given posts, ranked by score as usual. `browse` then collects their follower lists, and
+running `ingest` + `analyze activation` again gives better coverage.
 
 ## 8. Dependencies
 
-New optional extra `analysis = ["numpy>=1.26", "scipy>=1.11", "networkx>=3"]`. scipy is used for
-sparse matrices, and networkx (already in `export`) for Louvain and GraphML. The LLM client uses only
-`urllib`. `analyze comments` and `analyze activation` work without the extra; only `communities`
-needs it, and it gives a clear install hint if it is missing.
+New optional extra `analysis = ["networkx>=3"]` (networkx is already in `export`), used for Louvain
+and GraphML. Cosine similarity runs in plain Python (§6.2), and the LLM client uses only `urllib`.
+Without networkx, `communities --method components` still works, and Louvain and `--graphml` print
+an install hint.
 
 ## 9. Tests
 

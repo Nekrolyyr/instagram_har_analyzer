@@ -178,3 +178,12 @@ def test_stratified_sample_rotates_scripts_and_posts():
     rows += [{"comment_pk": f"C{i}", "media_pk": "C", "text": "ciao"} for i in range(5)]
     sample = validation.stratified_sample(rows, 4)
     assert {r["media_pk"] for r in sample} == {"A", "B", "C"}
+
+
+def test_report_shows_comment_scores(data, llama, capsys):
+    from har_analyzer.analysis import report
+
+    runner.run(data)
+    report.run(data)
+    out = capsys.readouterr().out
+    assert "Comment ratings" in out and "sentiment" in out and "+4:3" in out

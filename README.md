@@ -8,7 +8,7 @@ of profiles, posts/reels, comments, likes, follows and related accounts. The spe
 
 ```bash
 python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"          # add ,export for Parquet
+.venv/Scripts/python -m pip install -e ".[dev]"          # add ,export for Parquet, ,analysis for communities
 ```
 
 ## Usage
@@ -29,6 +29,7 @@ Or run the stages one by one:
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
 | `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES] [--randomized] [--reshuffle]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. `--randomized` uses a random order weighted by score instead; `--reshuffle` only reorders the targets already in the file without querying the database. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
+| `har-analyzer analyze comments\|communities\|activation\|report …` | `data/04_analysis.sqlite` | Analyses on the dataset, see [Analysis](#analysis-data04_analysissqlite). |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -221,12 +222,66 @@ FROM v_coverage WHERE expected > 0 ORDER BY pct DESC;
 
 From Python: `pandas.read_sql("SELECT * FROM v_media", sqlite3.connect("data/03_dataset.sqlite"))`.
 
+## Analysis (`data/04_analysis.sqlite`)
+
+`har-analyzer analyze` runs analyses on the dataset and stores the results in a separate database.
+Unlike `03_dataset.sqlite` it is never rebuilt, so results from repeated runs accumulate.
+The dataset is attached read-only as `ds`, so results can be joined directly, e.g.
+`SELECT c.text, s.* FROM v_comment_scores s JOIN ds.comments c USING (comment_pk)`.
+Settings and prompts live in `analysis.toml` in the project root (all keys optional;
+`analyze comments --write-config` writes the documented defaults). The design is in
+[ANALYSIS_PLAN.md](ANALYSIS_PLAN.md).
+
+| Command | What it does |
+|---|---|
+| `analyze comments [--media CODE… \| --owner USERNAME…] [--limit N] [--dry-run] [--redo] [--retry-errors]` | Rates every comment with a local LLM: sentiment towards the GSF and its participants, relevance to the post and, for replies, relevance to the parent comment (-5 … +5). Resumable; editing a prompt re-rates only what the old prompt rated. |
+| `analyze comments --export-sample FILE.csv [--sample 150]` | Writes a blind sample stratified by script and post for hand labelling. |
+| `analyze communities [--threshold T \| T1,T2,…] [--method louvain\|components] [--min-features N] [--graphml FILE]` | Groups users with similar local networks (cosine similarity of follow / engagement / mention vectors). A threshold list prints a sweep table. |
+| `analyze activation (--media CODE… \| --owner USERNAME… \| --all) [--per-post] [--out FILE.json] [--graphml FILE]` | Owner audience, primary exposure (interacted), secondary exposure (followers of primary users), crosslinks, each with its follow-list coverage. |
+| `analyze report [--history activation --owner …] [--agreement FILE.csv]` | Recent runs and rating summary; activation history across runs; LLM agreement with hand labels. |
+
+### Comment rating with llama.cpp
+
+Start the model server first (the analyzer only talks to it over HTTP):
+
+```bash
+# once: convert the model (or download a ready bloomz-1b7 GGUF)
+python convert_hf_to_gguf.py bigscience/bloomz-1b7 --outtype q8_0 --outfile bloomz-1b7-q8_0.gguf
+llama-server -m bloomz-1b7-q8_0.gguf -c 2048 --parallel 2 --port 8080   # add -ngl 99 for the GPU
+
+har-analyzer analyze comments --dry-run            # check the rendered prompts
+har-analyzer analyze comments --limit 200          # trial run
+har-analyzer analyze comments --export-sample data/label_sample.csv
+#   fill in human_sentiment / human_relevance / human_relevance_parent, then:
+har-analyzer analyze report --agreement data/label_sample.csv
+har-analyzer analyze comments                      # everything (Ctrl+C is safe, the next run resumes)
+```
+
+Answers are restricted to -5 … 5 with a GBNF grammar. Prompt placeholders: `{subject}`, `{poster}`,
+`{poster_name}`, `{caption}`, `{comment}`, `{parent_comment}`. The caption comes first so llama.cpp
+can reuse the cached prefix for all comments of a post.
+
+### Activation over time
+
+Follow lists are sparse, so activation numbers grow as more lists are collected. Collect the
+follower lists of the users who interacted with a post and compare the runs:
+
+```bash
+har-analyzer targets --need follows --for-owner globalsumudflotilla --limit 100
+har-analyzer browse                                 # then save the HAR, move it into source/
+har-analyzer ingest
+har-analyzer analyze activation --owner globalsumudflotilla
+har-analyzer analyze report --history activation --owner globalsumudflotilla
+```
+
 ## Privacy
 
 HAR files contain session cookies, and the dataset contains personal data of third parties.
 `source/` and `data/` are git-ignored, and test fixtures are synthetic. With `--pseudonymize`, the
 export replaces user ids and usernames with salted hashes and drops names, bios and the views.
 Comment texts and media ids are kept, so a pseudonymized export is not fully anonymous.
+`data/04_analysis.sqlite` and labelling samples contain user ids and comment texts as well.
+Comment rating runs locally; no text leaves the machine.
 
 ## Tests
 
