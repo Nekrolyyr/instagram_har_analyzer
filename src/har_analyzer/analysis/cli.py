@@ -60,6 +60,13 @@ def _communities(args, paths: Paths) -> None:
                     max_df=args.max_df, graphml=args.graphml)
 
 
+def _export_graph(args, paths: Paths) -> None:
+    from . import comment_graph
+
+    comment_graph.run(paths, media=args.media, owners=args.owner, all_media=args.all, aggregate=args.aggregate,
+                      include_unrated=args.include_unrated, pseudonymize=args.pseudonymize, out=args.out)
+
+
 def _thresholds(value: str) -> list[float]:
     try:
         values = [float(v) for v in value.split(",") if v.strip()]
@@ -113,6 +120,17 @@ def add_parser(sub) -> None:
     a.add_argument("--max-df", type=float, help="drop features shared by more than this share of users (0.05)")
     a.add_argument("--graphml", type=Path, help="write the similarity graph with a community attribute")
     a.set_defaults(func=_communities)
+
+    a = asub.add_parser("export-graph", help="GraphML: posts, comment edges weighted by sentiment to their "
+                                             "authors, follows between the commenters")
+    _seed_arguments(a)
+    a.add_argument("--aggregate", action="store_true",
+                   help="one edge per user and post (mean sentiment, comment count) instead of one per comment")
+    a.add_argument("--include-unrated", action="store_true",
+                   help="also comments without a sentiment score (weight 0, rated=false)")
+    a.add_argument("--pseudonymize", action="store_true", help="hash user ids and usernames, drop full names")
+    a.add_argument("--out", type=Path, help="output file (default: data/export/comment_graph/comment_graph.graphml)")
+    a.set_defaults(func=_export_graph)
 
     a = asub.add_parser("activation", help="post activation: owner audience, primary and secondary exposure")
     _seed_arguments(a)

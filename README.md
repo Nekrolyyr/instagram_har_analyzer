@@ -239,6 +239,7 @@ Settings and prompts live in `analysis.toml` in the project root (all keys optio
 | `analyze communities [--threshold T \| T1,T2,…] [--method louvain\|components] [--min-features N] [--graphml FILE]` | Groups users with similar local networks (cosine similarity of follow / engagement / mention vectors). A threshold list prints a sweep table. |
 | `analyze activation (--media CODE… \| --owner USERNAME… \| --all) [--per-post] [--out FILE.json] [--graphml FILE]` | Owner audience, primary exposure (interacted), secondary exposure (followers of primary users), crosslinks, each with its follow-list coverage. |
 | `analyze report [--history activation --owner …] [--agreement FILE.csv]` | Recent runs and rating summary; activation history across runs; LLM agreement with hand labels. |
+| `analyze export-graph [--media CODE… \| --owner USERNAME…] [--aggregate] [--include-unrated] [--pseudonymize] [--out FILE]` | GraphML in `data/export/comment_graph/`. Post nodes (authors, caption, time, counts, mean sentiment) in the centre, one `comment` edge per comment from its author's user node, `weight` = sentiment (-5 … 5) plus relevance and the text, and unweighted `follows` edges between the commenters. `--aggregate` merges a user's comments on a post into one edge (mean sentiment, count). Gephi: layouts need positive weights, so use a filter or the `sentiment` attribute for colouring. |
 
 ### Comment rating with llama.cpp
 
