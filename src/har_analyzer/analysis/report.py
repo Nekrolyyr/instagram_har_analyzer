@@ -28,7 +28,7 @@ def print_comment_scores(conn) -> None:
         return
     total = conn.execute("SELECT COUNT(*) FROM ds.comments WHERE text IS NOT NULL").fetchone()[0]
     print(f"\nComment ratings (current prompts; {total:,} comments in the dataset)")
-    for dim in ("sentiment", "relevance", "relevance_parent"):
+    for dim in ("sentiment", "relevance", "relevance_parent", "stance_parent"):
         mine = [r for r in rows if r["dimension"] == dim]
         if not mine:
             continue

@@ -4,7 +4,9 @@ import hashlib
 import json
 import re
 
-DIMENSIONS = ("sentiment", "relevance", "relevance_parent")
+DIMENSIONS = ("sentiment", "relevance", "relevance_parent", "stance_parent")
+# Dimensions that compare a reply with its parent comment: only rated for replies.
+PARENT_DIMENSIONS = frozenset({"relevance_parent", "stance_parent"})
 PLACEHOLDERS = ("subject", "poster", "poster_name", "caption", "comment", "parent_comment")
 # llm settings that change the answer – part of the prompt hash
 HASHED_LLM_KEYS = ("model_label", "scoring", "prompt_format", "temperature", "n_predict", "n_probs", "grammar",

@@ -77,11 +77,11 @@ def build_tasks(rows: list[dict], cfg: dict, active: dict[str, tuple[str, str]],
         for dim, (template, phash) in active.items():
             if (row["comment_pk"], dim, phash) in done:
                 continue
-            if dim == "relevance_parent" and not row["parent_comment_pk"]:
+            if dim in prompts.PARENT_DIMENSIONS and not row["parent_comment_pk"]:
                 continue                                  # top-level comment: no parent to compare with
             if skip_empty and not prompts.has_letters(row["text"]):
                 tasks.append(Task(row, dim, phash, None, "no letters"))
-            elif dim == "relevance_parent" and not row["parent_text"]:
+            elif dim in prompts.PARENT_DIMENSIONS and not row["parent_text"]:
                 tasks.append(Task(row, dim, phash, None, "parent comment not captured"))
             else:
                 tasks.append(Task(row, dim, phash, prompts.render(template, row, subject, llm),

@@ -49,6 +49,14 @@ def _restructure(args, paths: Paths) -> None:
 
 
 def _export(args, paths: Paths) -> None:
+    if args.format == "viewer":
+        from .viewer_export.pipeline import ViewerOptions, run
+
+        run(paths, ViewerOptions(out=args.out, community_run=args.community_run, run_communities=args.run_communities,
+                                 influencer_min=args.influencer_min, seed=args.seed, reuse_layout=args.reuse_layout,
+                                 pseudonymize=args.pseudonymize, no_text=args.no_text,
+                                 thumbnails=not args.no_thumbnails))
+        return
     from .restructure import export
 
     export.run(paths, args.format, pseudonymize=args.pseudonymize, out_dir=args.out)
@@ -157,11 +165,25 @@ def build_parser() -> argparse.ArgumentParser:
                         "instead of rebuilding")
     p.set_defaults(func=_restructure)
 
-    p = sub.add_parser("export", help="export the dataset (csv | parquet | graphml)")
-    p.add_argument("--format", choices=["csv", "parquet", "graphml"], default="csv")
-    p.add_argument("--out", type=Path, help="output directory (default: data/export/<format>)")
+    p = sub.add_parser("export", help="export the dataset (csv | parquet | graphml | viewer)")
+    p.add_argument("--format", choices=["csv", "parquet", "graphml", "viewer"], default="csv",
+                   help="viewer: precomputed 3D network bundle for the netview web app")
+    p.add_argument("--out", type=Path, help="output directory (default: data/export/<format>); "
+                                            "viewer: the bundle file (default: data/export/viewer/network.netview)")
     p.add_argument("--pseudonymize", action="store_true",
                    help="replace user ids/usernames by salted hashes, drop names and bios")
+    g = p.add_argument_group("viewer options")
+    g.add_argument("--community-run", type=int, metavar="ID",
+                   help="communities run to use (default: the latest 'analyze communities' run)")
+    g.add_argument("--run-communities", action="store_true",
+                   help="run 'analyze communities' with the analysis.toml settings first and use that run")
+    g.add_argument("--influencer-min", type=int, metavar="N", help="followers above which an account is an "
+                                                                  "influencer (default from analysis.toml: 10000)")
+    g.add_argument("--seed", type=int, help="layout seed (default from analysis.toml: 42)")
+    g.add_argument("--reuse-layout", type=Path, metavar="FILE.netview",
+                   help="start from the positions and community colours of an earlier bundle")
+    g.add_argument("--no-text", action="store_true", help="leave comment texts and captions out of the bundle")
+    g.add_argument("--no-thumbnails", action="store_true", help="leave media thumbnails out of the bundle")
     p.set_defaults(func=_export)
 
     p = sub.add_parser("check", help="compare dataset counts with the local baseline (data/baseline.json)")

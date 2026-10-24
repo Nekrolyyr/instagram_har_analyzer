@@ -66,6 +66,15 @@ Reply: "{comment}"
 On a scale from -5 (completely unrelated) to +5 (directly answers it), how relevant is the reply to the comment?
 Answer with one number."""
 
+# Replies only, off by default: does the reply agree with the comment it answers? Used by the viewer
+# export for the sentiment between communities (replies), instead of the sentiment towards the GSF.
+[comments.prompts.stance_parent]
+enabled = false
+template = """Comment: "{parent_comment}"
+Reply: "{comment}"
+Does the reply agree or disagree with the comment?"""
+labels = { agree = 5, disagree = -5 }
+
 [communities]
 threshold = 0.5
 min_features = 3
@@ -85,6 +94,37 @@ mentions = 0.5                     # users the user @mentions
 primary = ["likes", "comments", "reposts"]   # which interactions count as primary exposure
 include_mentioned = false          # users @mentioned in comments under the post count as primary
 owner_audience = true              # report the followers of the post authors as level 0
+
+# 'har-analyzer export --format viewer': the precomputed bundle for the netview web application.
+[viewer]
+influencer_min = 10000             # follower_count above this = influencer (pink, labelled, never absorbed)
+min_community_size = 5             # communities with fewer visible members are dissolved (unclustered)
+source_community = true            # unclustered whitelist accounts form their own "Source accounts" community
+sentiment_prompt = ""              # prompt_hash of the sentiment ratings to use; "" = most recently used
+sentiment_min_n = 5                # community pairs with fewer rated comments get no sentiment arrow
+seed = 42
+size_base = 1.0                    # node radius = size_base * (1 + size_k * sqrt(absorbed))
+size_k = 0.35
+node_margin = 0.4                  # minimum gap between two nodes after overlap removal
+overlap_alpha = 0.6                # community overlap = alpha * cross links + (1 - alpha) * shared neighbours
+sentiment_push = 1.0               # hostile community pairs are placed up to (1 + push) times further apart
+sentiment_pull = 0.4               # supportive pairs up to (1 - pull) times closer
+sentiment_axis = 0.25              # pull along x by the mean sentiment towards the GSF (0 = off)
+community_iterations = 300         # ForceAtlas2 iterations inside each community
+global_iterations = 120            # ForceAtlas2 iterations over all nodes (community gravity on)
+community_gravity = 1.0            # pull of members outside their community sphere back into it
+cloud_splats = 300                 # max. splats per community cloud
+thumbnail_px = 160
+
+[viewer.edge_weights]              # layout weight per link type (repeats count as 1 + ln n)
+follow = 1.0
+like = 1.0
+repost = 1.0
+comment = 2.0
+reply = 2.0
+mention = 1.5
+tag = 1.0
+coauthor = 3.0
 '''
 
 DEFAULTS = tomllib.loads(DEFAULT_TOML)
