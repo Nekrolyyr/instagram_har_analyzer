@@ -4,8 +4,8 @@ refinement with the community sphere force → overlap removal.
 1. ``macro.place`` gives every community a centre and a radius (rules 3 and 4).
 2. Each community is laid out alone with ForceAtlas2 on its internal links (rule 1), centred and
    scaled into its sphere.
-3. Unclustered nodes start at the mean of their placed neighbours and are laid out by ForceAtlas2
-   alone while the communities stay fixed.
+3. Unclustered nodes start at the mean of their placed neighbours (in waves outwards from the
+   communities) and are laid out by ForceAtlas2 alone while the communities stay fixed.
 4. A short global ForceAtlas2 pass over all nodes lets bridging members drift towards the
    communities they link to; the sphere force keeps members inside their own sphere.
 5. The layout is scaled up until most nodes have room, then ``no_overlap.remove`` separates the
@@ -32,6 +32,25 @@ def _adjacency(n: int, src: np.ndarray, dst: np.ndarray) -> list[list[int]]:
         adj[a].append(b)
         adj[b].append(a)
     return adj
+
+
+def _place_from_neighbours(pos: np.ndarray, placed: np.ndarray, adj: list[list[int]], rng, jitter: float) -> None:
+    """Place unplaced nodes at the mean of their placed neighbours, in waves outwards from the placed
+    ones (nodes with the most placed neighbours first), so chains start next to their anchors."""
+    while True:
+        frontier = []
+        for i in np.flatnonzero(~placed):
+            k = sum(1 for j in adj[i] if placed[j])
+            if k:
+                frontier.append((-k, i))
+        if not frontier:
+            return
+        frontier.sort()
+        wave = [i for _, i in frontier]
+        for i in wave:
+            nbrs = [j for j in adj[i] if placed[j]]
+            pos[i] = pos[nbrs].mean(0) + rng.normal(size=3) * jitter
+        placed[wave] = True
 
 
 def layout(src: np.ndarray, dst: np.ndarray, w: np.ndarray, radius: np.ndarray, community_of: np.ndarray,
@@ -73,21 +92,29 @@ def layout(src: np.ndarray, dst: np.ndarray, w: np.ndarray, radius: np.ndarray, 
 
     adj = _adjacency(n, src, dst)
     extent = float(np.linalg.norm(centres, axis=1).max() + sphere_r.max()) if len(members) else 10.0 * math.sqrt(n)
+    # Repulsion constant at the scale of the community layouts (before anything else is placed).
+    clustered = placed.copy()
+    inside = internal & clustered[src]
+    kr = fa3d.calibrate_kr(pos, src[inside], dst[inside], w[inside], mass) if inside.any() else 1.0
     if previous:
         for i, p in previous.items():
             pos[i] = p
             placed[i] = True
-    for i in np.flatnonzero(~placed):
-        nbrs = [j for j in adj[i] if placed[j]]
-        if nbrs:
-            pos[i] = pos[nbrs].mean(0) + rng.normal(size=3) * radius[i] * 3
-        else:
-            direction = rng.normal(size=3)
-            pos[i] = direction / np.linalg.norm(direction) * extent * rng.uniform(0.8, 1.2)
-    unclustered = ~np.isin(np.arange(n), np.concatenate(members) if members else np.zeros(0, int))
+    _place_from_neighbours(pos, placed, adj, rng, jitter=0.03 * extent)
+    for i in np.flatnonzero(~placed):                    # no path to any placed node: anywhere in the ball
+        direction = rng.normal(size=3)
+        pos[i] = direction / np.linalg.norm(direction) * extent * 1.2 * rng.uniform() ** (1 / 3)
+    unclustered = ~clustered
 
-    kr = fa3d.calibrate_kr(pos, src, dst, w, mass)
-    kg = 0.5 * kr * mass.sum() / max(extent, 1.0) ** 2
+    # The communities are packed by node volume, far denser than ForceAtlas2's own equilibrium: with the
+    # local kr the repulsion of the whole graph (~kr·m·M/R) would push every unclustered node onto a
+    # shell around them. For the global passes kr is set so that a node with one link (w = median) to
+    # the core settles at half the community extent; spacing is restored by the overlap removal.
+    # Gephi gravity has a constant magnitude kg·m and balances that repulsion at R = kr·M/kg = 1.5 extent.
+    total_mass = mass.sum()
+    w_typ = float(np.median(w)) if len(w) else 1.0
+    kr = min(kr, w_typ * (0.5 * extent) ** 2 / (2.0 * total_mass))
+    kg = kr * total_mass / (1.5 * extent)
     step = 0.02 * extent
     iterations = cfg["global_iterations"]
     pos = fa3d.forceatlas2(pos, src, dst, w, iterations, mass=mass, kr=kr, kg=kg,
@@ -99,9 +126,10 @@ def layout(src: np.ndarray, dst: np.ndarray, w: np.ndarray, radius: np.ndarray, 
     for cid, m in enumerate(members):
         node_centre[m] = centres[cid]
         node_radius[m] = sphere_r[cid]
+    # A member 1 × mean sphere radius outside its sphere feels about the repulsion of the whole graph.
+    sphere_gravity = cfg["community_gravity"] * kr * total_mass / (extent * float(sphere_r.mean() if len(sphere_r) else 1.0))
     pos = fa3d.forceatlas2(pos, src, dst, w, max(1, iterations // 2), mass=mass, kr=kr, kg=kg,
-                           sphere_centre=node_centre, sphere_radius=node_radius,
-                           sphere_gravity=cfg["community_gravity"] * kr * mass.sum() / max(extent, 1.0) ** 2,
+                           sphere_centre=node_centre, sphere_radius=node_radius, sphere_gravity=sphere_gravity,
                            max_step=step / 2)
     log.info("Layout: global refinement done (%.1fs)", time.monotonic() - started)
 

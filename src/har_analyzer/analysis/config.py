@@ -112,7 +112,7 @@ sentiment_pull = 0.4               # supportive pairs up to (1 - pull) times clo
 sentiment_axis = 0.25              # pull along x by the mean sentiment towards the GSF (0 = off)
 community_iterations = 300         # ForceAtlas2 iterations inside each community
 global_iterations = 120            # ForceAtlas2 iterations over all nodes (community gravity on)
-community_gravity = 1.0            # pull of members outside their community sphere back into it
+community_gravity = 4.0            # pull of members outside their community sphere back into it
 cloud_splats = 300                 # max. splats per community cloud
 thumbnail_px = 160
 

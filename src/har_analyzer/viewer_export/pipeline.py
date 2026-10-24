@@ -152,8 +152,10 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
             log.info("Reusing %d of %d positions from %s", len(previous), n, opts.reuse_layout)
         pos, centres, sphere_r = layout(src, dst, weight, radius, community_arr, members, ov,
                                         macro.symmetric_sentiment(sent.matrix), mean_sent, cfg, previous)
-        community_clouds = [clouds.build(pos[m], radius[m], cfg["cloud_splats"], cfg["seed"] + c.id)
-                            for c, m in zip(comms, members)]
+        community_clouds = []
+        for c, m, centre, sr in zip(comms, members, centres, sphere_r):
+            k = clouds.core(pos[m], centre, sr)
+            community_clouds.append(clouds.build(pos[m][k], radius[m][k], cfg["cloud_splats"], cfg["seed"] + c.id))
 
         # ---------------------------------------------------------- time
         t_all, kind_all = timing.activation(g, timing.exact_times(conn), extra)

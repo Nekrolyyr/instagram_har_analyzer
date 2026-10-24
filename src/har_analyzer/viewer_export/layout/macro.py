@@ -15,7 +15,7 @@ import math
 import numpy as np
 
 
-def radii(member_radii: list[np.ndarray], margin: float, packing: float = 1.8) -> np.ndarray:
+def radii(member_radii: list[np.ndarray], margin: float, packing: float = 1.3) -> np.ndarray:
     """Sphere radius per community from the volume of its nodes (loose packing)."""
     return np.array([packing * float(np.cbrt(((r + margin) ** 3).sum())) if len(r) else 1.0 for r in member_radii])
 
