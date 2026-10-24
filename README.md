@@ -30,6 +30,7 @@ Or run the stages one by one:
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
 | `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES] [--randomized] [--reshuffle]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. `--randomized` uses a random order weighted by score instead; `--reshuffle` only reorders the targets already in the file without querying the database. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer analyze comments\|communities\|activation\|report …` | `data/04_analysis.sqlite` | Analyses on the dataset, see [Analysis](#analysis-data04_analysissqlite). |
+| `har-analyzer media [--code …] [--owner …] [--kind …] [--with-comments] [--limit N] [--max-posts N] [--no-direct] [--no-browser] [--from-har [--partial]] [--ffmpeg PATH]` | `data/media/<owner>/` | Saves the images and videos of the dataset's posts, see [Media files](#media-files). `ingest --media` runs it after the stages. |
 | `har-analyzer check [--update]` | `data/baseline.json` | Regression check on your real data. The first run writes the baseline. Later runs fail when a table shrinks or errors grow. |
 
 The filter logs a **doc_id drift** warning when a known GraphQL query arrives with a new
@@ -129,6 +130,34 @@ and are removed from the target file at the end of every run (not with `--dry-ru
 that hit an error stay in it and are retried.
 The command does not close Firefox. Firefox reports itself as automated while Marionette is on,
 and automated browsing goes against Instagram's terms of use, so keep runs small.
+
+## Media files
+
+`har-analyzer media` saves the image or video of every post in the `media` table (carousels: one
+file per item) as `data/media/<owner>/<date>_<code>[_<n>].<ext>`. `--with-comments` limits it to posts
+whose comments were captured. `downloads.csv` there lists the
+post URL, the result and the reason for every missing file. Files that already exist are skipped.
+Each post is opened by its page URL `https://www.instagram.com/<owner username>/<p|reel>/<code>/`
+to get current CDN URLs (the captured ones expire one to two days after the capture):
+
+1. **Direct:** the page is requested without a browser. Instagram mostly sends logged-out
+   requests a page without the media; after 5 such pages this step is skipped for the run.
+2. **Browser** (`media/capture.py`): the remaining posts are opened in the logged-in Firefox
+   Developer Edition via Selenium, as for `browse` (start it with `-marionette`; only one
+   automation can be attached, so not while `browse` runs). On each page it asks for
+   `/api/v1/media/<media_pk>/info/` like the web app does, else uses the media JSON in the page,
+   and downloads the files from the CDN. It waits 3–8 s between posts, opens at most
+   `--max-posts` (default 200) per run and stops on a logout, checkpoint or block.
+3. **HAR** (`--from-har`): what is still missing is rebuilt from the HAR files. During `ingest`
+   the media converter (`ingest/media_index.py`) indexes every image/video body by file, byte
+   range and entry (`media_segments` in `01_frames.sqlite`); Network Logger keeps no image bodies
+   and only videos that were played, `--partial` also saves partly played ones.
+   `ingest --media` runs steps 1 and 3 (no browser).
+
+Reels are DASH streams with separate video and audio tracks. With [ffmpeg](https://ffmpeg.org) on
+PATH (`winget install Gyan.FFmpeg`) or `--ffmpeg PATH` both are muxed into one `.mp4`; otherwise
+the video is saved without sound plus `<name>.audio.m4a`. Automated browsing goes against
+Instagram's terms of use, so keep the runs small.
 
 ## Dataset (`data/03_dataset.sqlite`)
 

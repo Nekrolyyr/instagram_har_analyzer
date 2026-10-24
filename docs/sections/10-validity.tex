@@ -1,0 +1,28 @@
+\section{Threats to validity}\label{sec:validity}
+
+\begin{description}[style=unboxed, leftmargin=0pt, itemsep=0.25em]
+  \item[Collection bias.] The dataset is what the viewer's sessions loaded: lists are scrolled
+        until a stop rule fires (\cref{tab:stop}), and the platform itself serves only part of large
+        lists, in an order it chooses. Every count-based result is a lower bound. Every comparison
+        between accounts is confounded by unequal coverage unless coverage is reported alongside it
+        (\cref{sec:coverage}).
+  \item[Selection by the pipeline.] Target selection (\cref{eq:score}) collects data where data
+        already exists, so the sample is pulled towards active participants. Randomised ordering
+        reduces this effect but does not remove it. The whitelist restricts posts by construction,
+        while the follow graph stays unrestricted.
+  \item[Missing time.] Likes and follows have no action time, so no temporal order between them can
+        be established. Observation windows only give when an edge was \emph{seen}.
+  \item[Schema drift.] Shape-based parsing and the drift warnings (\cref{sec:filter}) reduce, but do
+        not rule out, silent loss when the platform changes its responses. The regression check
+        detects losses afterwards.
+  \item[Model scores.] Comment scores are expectations under one model and one prompt. They are
+        comparable only within a single prompt hash, and they are meaningful only to the extent
+        shown by the agreement figures of \cref{sec:validation}. Mixed-language threads are a known
+        weakness, which is why the validation sample is stratified by script.
+  \item[Similarity.] Communities depend on the threshold $\tau$, the hub fraction $\delta$ and the
+        block weights. Without the sweep, a single run says little about robustness.
+  \item[Ethics and terms of use.] Automated collection (\cref{sec:acquisition}) is against the
+        platform's terms of use. The data contains personal data of third parties. Raw captures and
+        all stores stay local, and comment rating runs offline. Shared exports should be
+        pseudonymised, keeping in mind the limits stated in \cref{sec:export}.
+\end{description}

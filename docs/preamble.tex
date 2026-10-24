@@ -1,0 +1,83 @@
+% ---------------------------------------------------------------- page and fonts
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=accent!80!black,citecolor=accent!80!black,urlcolor=accent!80!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\setlist{nosep,leftmargin=1.4em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+
+% ---------------------------------------------------------------- theorem-like blocks
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{property}{Property}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+% ---------------------------------------------------------------- colours
+\definecolor{accent}{HTML}{2F5D8A}
+\definecolor{storec}{HTML}{E8EEF5}
+\definecolor{dropc}{HTML}{B5473A}
+\definecolor{keepc}{HTML}{3C7D4F}
+\definecolor{ext}{HTML}{8A6D2F}
+\definecolor{muted}{HTML}{6B6B6B}
+
+% ---------------------------------------------------------------- TikZ / pgfplots
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric,shapes.misc,matrix,decorations.pathreplacing}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\tikzset{
+  >={Stealth[length=2.2mm]},
+  every picture/.style={font=\small},
+  stage/.style={rectangle, rounded corners=2pt, draw=accent, very thick, fill=white,
+                minimum height=8mm, minimum width=22mm, align=center, inner sep=3pt},
+  store/.style={cylinder, shape border rotate=90, aspect=0.18, draw=accent, fill=storec,
+                minimum height=10mm, minimum width=17mm, align=center, font=\footnotesize},
+  extin/.style={rectangle, draw=ext, dashed, thick, align=center, font=\footnotesize,
+                inner sep=3pt, rounded corners=1pt},
+  decision/.style={diamond, aspect=2.2, draw=accent, thick, align=center, font=\footnotesize,
+                   inner sep=1pt},
+  dropped/.style={rectangle, rounded corners=1pt, draw=dropc, text=dropc, align=left,
+                  font=\scriptsize, inner sep=2pt},
+  kept/.style={rectangle, rounded corners=1pt, draw=keepc, text=keepc, align=center,
+               font=\footnotesize, inner sep=3pt, thick},
+  flow/.style={->, thick, accent},
+  dropflow/.style={->, thick, dropc},
+  loopflow/.style={->, thick, ext, dashed},
+  ent/.style={circle, draw=accent, thick, fill=storec, minimum size=11mm, font=\footnotesize, align=center},
+  note/.style={font=\scriptsize, text=muted, align=center},
+}
+
+% ---------------------------------------------------------------- notation
+\newcommand{\Har}{\mathcal{H}}
+\newcommand{\Frames}{F}
+\newcommand{\Users}{U}
+\newcommand{\Media}{M}
+\newcommand{\Comments}{C}
+\newcommand{\Viewers}{V}
+\newcommand{\rel}[1]{\mathsf{#1}}
+\newcommand{\Fol}{\rel{Fol}}
+\newcommand{\Lk}{\rel{Lk}}
+\newcommand{\Cm}{\rel{Cm}}
+\newcommand{\Rp}{\rel{Rp}}
+\newcommand{\Au}{\rel{Au}}
+\newcommand{\Tg}{\rel{Tg}}
+\newcommand{\Mn}{\rel{Mn}}
+\newcommand{\Int}{\rel{Int}}
+\newcommand{\nul}{\bot}
+\newcommand{\card}[1]{\lvert #1\rvert}
+\newcommand{\set}[2]{\{\,#1 : #2\,\}}
+\newcommand{\Hash}{\mathrm{H}}
+\newcommand{\canon}{\mathrm{canon}}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\newcommand{\code}[1]{\texttt{#1}}

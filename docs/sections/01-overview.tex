@@ -1,0 +1,42 @@
+\section{Architecture overview}\label{sec:overview}
+
+The system is a chain of four stages. Each stage reads only the store written by the stage before
+it and writes exactly one store of its own (\cref{fig:pipeline}). Writing intermediate stores
+instead of streaming through the whole chain means that a change in a later stage, such as a new
+extractor or a different whitelist, only needs that stage to run again. The raw captures, which
+are large and contain session data, are read exactly once.
+
+\begin{figure}[ht]
+\centering
+\input{figures/pipeline}
+\caption{Stages (boxes), stores (cylinders) and side inputs (dashed). The dashed loop at the bottom
+is the enrichment cycle (\cref{sec:acquisition}): the dataset decides which accounts are fetched
+next, and the new captures are fed back into stage~1.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Update semantics.} The stages are deliberately different in how they react to new data:
+\begin{itemize}
+  \item \textbf{Stage 1 (frames)} and \textbf{stage 2 (filter)} are \emph{incremental}: work that was
+        already done is identified by a content hash and skipped. A version number per stage forces a
+        rebuild when its logic changes.
+  \item \textbf{Stage 3 (restructure)} is a \emph{full, deterministic rebuild} of $D_3$ from $D_2$. The
+        dataset is therefore a pure function of the kept frames and the whitelist, and never depends
+        on the order in which captures arrived.
+  \item \textbf{Stage 4 (analysis)} \emph{accumulates}. Every run is stored with its parameters, so
+        runs over a growing dataset can be compared, while $D_3$ is attached read-only.
+\end{itemize}
+
+\paragraph{Notation.} A capture $h\in\Har$ is an ordered list of HTTP entries $e$. Stage~1 maps
+entries to \emph{frames} $f\in\Frames$: one decoded API response together with the request
+metadata that identifies it. Stage~3 produces node sets and relations:
+\[
+  \Users,\ \Media,\ \Comments;\qquad
+  \Fol\subseteq \Users\times\Users,\
+  \Lk,\Rp,\Tg\subseteq \Users\times\Media,\
+  \Au\subseteq \Users\times\Media\times\{\text{owner},\text{coauthor}\},\
+  \Mn\subseteq \Users\times\Users.
+\]
+$(a,b)\in\Fol$ reads ``$a$ follows $b$''. $\Viewers$ is the set of logged-in accounts that made the
+captures (\emph{viewers}). $\Hash$ is SHA-256 and $\canon$ is canonical JSON (sorted keys, fixed
+separators), so equal values always produce the same bytes.

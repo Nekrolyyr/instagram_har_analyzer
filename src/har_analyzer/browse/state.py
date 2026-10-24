@@ -40,6 +40,7 @@ class ProfileInfo:
     followers_text: str | None = None
     followers_title: str | None = None
     following_text: str | None = None
+    private_notice: bool = False     # "Dieses Profil ist privat" notice shown
     main_text: str = ""
     dialog_text: str = ""
 
@@ -68,6 +69,8 @@ def classify(info: ProfileInfo) -> str:
         return fatal
     if texts.contains_any(info.dialog_text, texts.BLOCKED):
         return BLOCKED
+    if info.private_notice:
+        return PRIVATE
     has_links = info.followers_link or info.following_link
     if not has_links and texts.contains_any(info.main_text, texts.NOT_FOUND):
         return NOT_FOUND

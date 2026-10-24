@@ -56,6 +56,8 @@ def info(**kw):
     ({"has_header": True, "main_text": "Dieses Konto ist privat"}, st.PRIVATE),
     ({"has_header": True, "followers_link": True, "following_link": True}, st.OK),
     ({"has_header": True, "followers_link": True, "main_text": "Dieses Konto ist privat"}, st.OK),  # followed
+    ({"has_header": True, "private_notice": True}, st.PRIVATE),
+    ({"has_header": True, "followers_link": True, "following_link": True, "private_notice": True}, st.PRIVATE),
     ({"has_header": True}, st.OK),
     ({}, st.LOADING),
 ])

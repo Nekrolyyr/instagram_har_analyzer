@@ -16,6 +16,7 @@ from .body_decoder import decode_text, merge_graphql_chunks, parse_json_chunks
 from .classifier import classify
 from .har_reader import iter_entries
 from .html_preload import extract_payloads, shortcode_from_path
+from .media_index import MediaIndexer, create_tables as create_media_tables, is_indexed
 from .prefilter import keep_entry
 from .viewer import viewer_from_request, viewer_from_response, viewer_username
 
@@ -32,6 +33,7 @@ class FileStats:
     frames_new: int = 0
     duplicates: int = 0
     unparsable: int = 0
+    media_segments: int = 0
     skipped: bool = False
     viewer_ids: set = field(default_factory=set)
 
@@ -57,6 +59,7 @@ def init_db(conn) -> None:
         )""")
     create_sightings_table(conn)
     create_viewers_table(conn)
+    create_media_tables(conn)
     conn.commit()
 
 
@@ -123,6 +126,7 @@ def ingest_file(conn, path: Path, force: bool = False) -> FileStats:
 
     viewer = None
     batch: list[Frame] = []
+    media = None if is_indexed(conn, path) and not force else MediaIndexer(conn, path)
 
     def flush():
         added = insert_frames(conn, batch)
@@ -139,6 +143,9 @@ def ingest_file(conn, path: Path, force: bool = False) -> FileStats:
     for index, entry in iter_entries(path):
         stats.entries += 1
         viewer = viewer_from_request(entry.get("request") or {}) or viewer
+        if media is not None and media.add(index, entry):
+            stats.prefiltered += 1
+            continue
         if not keep_entry(entry):
             stats.prefiltered += 1
             continue
@@ -154,6 +161,8 @@ def ingest_file(conn, path: Path, force: bool = False) -> FileStats:
         if len(batch) >= BATCH_SIZE:
             flush()
     flush()
+    if media is not None:
+        stats.media_segments = media.finish()
 
     conn.execute(
         "INSERT OR REPLACE INTO ingested_files VALUES (?,?,?,?,?,?)",
@@ -178,9 +187,9 @@ def run(paths: Paths, files: list[Path] | None = None, force: bool = False) -> l
         if not stats.skipped:
             log.info(
                 "%s: %d entries, %d prefiltered, %d candidates, %d new frames, %d duplicates, "
-                "%d without usable body, viewer=%s",
+                "%d without usable body, %d new media segments, viewer=%s",
                 stats.file_name, stats.entries, stats.prefiltered, stats.candidates,
-                stats.frames_new, stats.duplicates, stats.unparsable,
+                stats.frames_new, stats.duplicates, stats.unparsable, stats.media_segments,
                 ",".join(sorted(stats.viewer_ids)) or "?",
             )
         results.append(stats)

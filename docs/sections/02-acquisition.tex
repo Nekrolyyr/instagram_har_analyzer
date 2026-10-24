@@ -1,0 +1,92 @@
+\section{Data acquisition}\label{sec:acquisition}
+
+The pipeline itself never contacts the platform. All data comes from HAR files written by a
+browser session that is logged in as a viewer $v\in\Viewers$. There are three sources. They differ
+in how requests are triggered, not in what ends up in the HAR:
+
+\begin{enumerate}
+  \item \textbf{Manual browsing}, recorded by a network-logging browser extension. This captures the
+        regular web client's requests for profiles, posts, comment threads and liker lists.
+  \item \textbf{Console collector}: a script run inside a logged-in tab. It re-issues the web
+        client's own persisted queries for a list of target accounts and writes the responses as
+        HAR files itself.
+  \item \textbf{Browser automation}: it drives the real browser over its remote-control protocol.
+        It opens the profiles of target accounts and scrolls their follower and following
+        dialogs, while the logging extension records the traffic.
+\end{enumerate}
+
+\subsection{Target selection}
+Most accounts in $D_3$ have only appeared as list entries (likers, followers, commenters), so
+both their profile header and their own follow lists are missing. Target selection ranks such
+accounts by how much they matter to the current dataset. Every appearance of $u$ in a relation $R$
+adds a fixed weight $w_R$. Active participation (commenting, being mentioned, co-authoring) is
+weighted above passive edges (likes, tags, follows):
+\begin{equation}
+  s(u) \;=\; \sum_{R} w_R\cdot n_R(u),\qquad
+  T_\text{need} \;=\; \set{u\in\Users}{\mathrm{need}(u)\ \wedge\ s(u)\ge s_\text{min}},
+  \label{eq:score}
+\end{equation}
+Here $n_R(u)$ counts the tuples of $R$ that contain $u$. The predicate \emph{need} is either
+``profile header never captured'' or ``neither the follower nor the following list was ever
+captured, and the account does not report zero for both''. Targets are ordered by $s(u)$ in
+descending order. In the randomised mode they are drawn by weighted sampling without replacement
+\cite{es}, which puts $u$ early with probability proportional to $s(u)$:
+\begin{equation}
+  \kappa(u) = r_u^{1/s(u)},\quad r_u\sim\mathcal{U}(0,1)\ \text{i.i.d.},\qquad \text{order by } \kappa \text{ descending}.
+\end{equation}
+Accounts with $s(u)=0$ come last, in random order. A target selection can also be restricted to the
+users who interacted with a given owner's posts (input for \cref{sec:activation}).
+
+Together with the targets, the target file contains \emph{request templates}: for each profile query,
+the persisted query id, path and variables of the most recent successful captured call, with the
+account-specific values replaced by placeholders. Because these are taken from the newest capture,
+a new client version that changes the query ids can be absorbed by recording a single manual
+capture.
+
+\subsection{Console collector}
+For every target in the given order, the collector issues
+(i) the profile query;
+(ii) for accounts that are not private, a configurable number of pages of the profile's media grid; and
+(iii) a configurable number of pages of the follower and following lists.
+The requests are same-origin calls from the logged-in tab. The collector waits a random time from
+an interval between two pages and between two accounts, and takes a long pause after each batch of
+accounts. A HAR file is written after every batch and when the run ends. It contains only what stage~1
+reads: URL, query name and id, variables, the viewer-id cookie and the response. Session tokens are
+not written. The run stops at once on a rate-limit response, a security checkpoint, or a logout.
+
+\subsection{Browser automation}
+For every target the automation opens the profile page, reads the reported follower and following
+counts, and handles each list in turn. Private and missing profiles are skipped. A list is scrolled in
+steps, and after each step the set $S$ of distinct account rows seen so far is updated. Scrolling
+stops at the first rule in \cref{tab:stop} that holds. The rules are checked in the order given.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+Stop reason & Condition after a scroll step \\
+\midrule
+target & $\card{S}\ge n^\ast$, where $n^\ast$ is drawn uniformly from $[\lfloor 0.95\,n\rceil,\ \lfloor 1.10\,n\rceil]$ for the nominal size $n$ \\
+count  & $\card{S}\ge$ the reported count, if that count is exact (not abbreviated) \\
+end    & the platform's ``suggestions'' section has appeared inside the list \\
+stall  & at the bottom, no loading indicator, and $S$ has not grown for at least $k$ steps \emph{and} $t$ seconds \\
+caps   & step limit or time limit reached \\
+\bottomrule
+\end{tabularx}
+\caption{Ordered stop rules for one list. Drawing $n^\ast$ at random varies the number of
+pages that are loaded between accounts.}
+\label{tab:stop}
+\end{table}
+
+A progress file records every visited profile with its counts and stop reasons. Profiles that were
+completed, are private or were not found are never visited again. Profiles that failed with an
+error stay queued and are retried. A logout, a checkpoint or a ``try again later'' message ends the
+run. Between steps, lists and profiles the automation pauses for random intervals.
+
+\begin{remark}
+Automated requests violate the platform's terms of use and can get the viewer account blocked. The
+safeguards above (pacing, small batches, stopping immediately on any defensive response) limit the
+load but do not make automated collection permitted. Both automated sources produce \emph{partial}
+lists by construction: they stop near the nominal size $n$. All analyses that use follow lists
+therefore report coverage (\cref{sec:coverage}).
+\end{remark}

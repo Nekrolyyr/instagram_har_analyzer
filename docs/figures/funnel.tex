@@ -1,0 +1,17 @@
+\begin{tikzpicture}[x=1mm,y=1mm]
+  % funnel layers: y / half width / label / what the step removes
+  \foreach \y/\w/\lab/\drop in {
+      0/24/HAR entries/,
+     -9/21.5/{prefilter $K(e)$}/{media, assets, logging, session},
+    -18/19/decode/{empty or non-JSON bodies},
+    -27/16.5/classify/{non-API documents},
+    -36/14/{hash + dedupe}/{identical content}}{
+    \fill[storec, draw=accent] (-\w,\y) -- (\w,\y) -- (\w-2.5,\y-7) -- (-\w+2.5,\y-7) -- cycle;
+    \node[font=\footnotesize] at (0,\y-3.5) {\lab};
+    \if\relax\detokenize{\drop}\relax\else
+      \draw[dropflow] (\w-1.2,\y-3.5) -- (28,\y-3.5) node[right, dropped, draw=none, text width=19mm] {\drop};
+    \fi
+  }
+  \draw[flow] (0,-43) -- (0,-46);
+  \node[kept, anchor=north] at (0,-46) {frames $F$ + sightings};
+\end{tikzpicture}

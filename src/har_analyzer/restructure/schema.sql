@@ -15,6 +15,7 @@ DROP TABLE IF EXISTS likes;
 DROP TABLE IF EXISTS reposts;
 DROP TABLE IF EXISTS media_authors;
 DROP TABLE IF EXISTS media_tags;
+DROP TABLE IF EXISTS media_resources;
 DROP TABLE IF EXISTS related_accounts;
 DROP TABLE IF EXISTS pending_username_likes;
 DROP TABLE IF EXISTS unresolved_usernames;
@@ -134,6 +135,22 @@ CREATE TABLE media_authors (
     PRIMARY KEY (media_pk, user_id)
 );
 CREATE INDEX ix_media_authors_user ON media_authors(user_id);
+
+CREATE TABLE media_resources (           -- image / video files of a media (see media/urls.py)
+    media_pk       TEXT NOT NULL,
+    position       INTEGER NOT NULL,     -- 0 = the media itself, 1..n = carousel items
+    role           TEXT NOT NULL,        -- image | video (progressive, with audio) | dash_video | dash_audio
+    cdn_key        TEXT NOT NULL,        -- URL path (+ stp): matches media_segments in 01_frames.sqlite
+    url            TEXT,                 -- newest signed URL; expires at expires_at
+    width          INTEGER,
+    height         INTEGER,
+    bandwidth      INTEGER,              -- DASH only
+    content_length INTEGER,              -- DASH only: size of the whole track file
+    expires_at     INTEGER,              -- unix seconds, from oe=
+    first_seen     TEXT,
+    last_seen      TEXT,
+    PRIMARY KEY (media_pk, position, role, cdn_key)
+);
 
 CREATE TABLE media_tags (                -- users tagged in a post
     media_pk TEXT NOT NULL,

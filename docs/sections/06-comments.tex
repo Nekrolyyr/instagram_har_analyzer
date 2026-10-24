@@ -1,0 +1,75 @@
+\section{Analysis A: comment rating with a local language model}\label{sec:comments}
+
+Each comment $x\in\Comments$ is rated on up to three \emph{dimensions}, each with its own prompt template:
+\emph{sentiment} towards the subject of the study, \emph{relevance} to the post, and, for replies,
+\emph{relevance to the parent comment}. A template is filled with the comment text and, depending on the
+dimension, the post caption, the poster or the parent text. Texts are truncated to a fixed length.
+Comments without any letters (emoji-only or mention-only) are stored as \emph{skipped} without
+querying the model, and so are replies whose parent comment was never captured. The model runs
+locally behind an HTTP completion server \cite{llamacpp}, so no text leaves the machine.
+
+\paragraph{Scores from probabilities.} A sampled answer from a small model is unstable and clusters
+at the ends of the scale. The score is therefore an \emph{expectation} over the model's distribution
+of the first answer token. Let $p(t)$ be the probability of token $t$, restricted to the top-$K$
+candidates. Two scoring modes are available (\cref{fig:tokens}):
+
+\emph{Label scoring} applies to prompts with a closed set of answer words $w$ and assigned values
+$v(w)$, for example $\{\text{positive}\mapsto 5,\ \text{negative}\mapsto -5\}$. A token is assigned to
+word $w$, written $\lambda(t)=w$, if it is a prefix of $w$ of at least three letters or starts with $w$:
+\begin{equation}
+  \hat s=\frac{\sum_t p(t)\,v(\lambda(t))}{\pi},\qquad \pi=\sum_{t:\,\lambda(t)\neq\nul}p(t).
+\end{equation}
+
+\emph{Number scoring} applies to prompts asking for an integer $z\in Z=\{-5,\dots,5\}$. $T_z$ is the
+set of tokens that read as $z$. Some tokenizers emit a sign token $\varsigma\in\{-,+\}$ separately
+from the digit. For those, a second request conditioned on the sign gives the distribution of the
+digit $d$, and its mean $\bar d_\varsigma$ enters with weight $p(\varsigma)$:
+\begin{equation}
+  \hat s=\frac{1}{\pi}\Bigl(\sum_{z\in Z} z\,p(T_z)\;+\sum_{\varsigma\in\{-,+\}} p(\varsigma)\,\varsigma\,\bar d_\varsigma\Bigr),
+  \quad
+  \bar d_\varsigma=\frac{\sum_{d=1}^{5} d\,p(d\mid\varsigma)}{\sum_{d=1}^{5}p(d\mid\varsigma)},
+  \quad
+  \pi=\sum_{z}p(T_z)+\sum_{\varsigma}p(\varsigma).
+\end{equation}
+In both modes $\hat s\in[-5,5]$ is continuous. The probability mass $\pi$ measures how much of the
+model's output was actually an answer. A rating is accepted only if $\pi\ge\pi_\text{min}$, and
+otherwise stored as an error together with the top candidates. A third mode (greedy decoding
+restricted to valid answers by a grammar) can be configured, but is not recommended for small
+models.
+
+\begin{figure}[ht]
+\centering
+\input{figures/tokens}
+\caption{Number scoring on a synthetic example. The bars are the first-token probabilities restricted
+to $Z$, here $\pi=0.82$. The expected score $\hat s$ (line) keeps the model's uncertainty, which the
+most likely answer ($+5$) loses.}
+\label{fig:tokens}
+\end{figure}
+
+\paragraph{Caching and resumability.} A rating is identified by
+\[
+  (x,\ \text{dimension},\ h),\qquad h=\Hash(\text{dimension},\ \text{template},\ \text{subject},\ \text{model settings},\ \text{labels}),
+\]
+with $h$ truncated to 16 hex digits. A run only computes the keys that are missing for the active prompts.
+Editing a prompt changes $h$, so exactly the comments rated with the old prompt are re-rated, and an
+interrupted run continues where it stopped. Requests are sent concurrently up to the server's
+parallelism, and results are committed in batches. The results view exposes, per comment and
+dimension, the score under the currently active prompt.
+
+\subsection{Validation against human labels}\label{sec:validation}
+Model scores are only reported once they agree with human judgement. A blind sample (without model
+scores) is drawn with \emph{stratification by writing system and post}. The candidates are grouped
+by $(\text{script}(x),\text{post}(x))$, where the script is the dominant Unicode block (Arabic,
+Latin, other). Within each script the groups are visited in round-robin order, and one comment is
+drawn per visit, with a fixed random seed. This way small languages and small posts are represented
+instead of being swamped by the largest thread. Human labels $y_i\in Z$ and model scores $\hat s_i$ are
+compared with
+\begin{equation}
+  \text{MAE}=\tfrac1n\sum_i\card{y_i-\hat s_i},\qquad
+  \text{class agreement}=\tfrac1n\sum_i[\operatorname{sgn}y_i=\operatorname{sgn}\hat s_i],\qquad
+  \rho=\operatorname{corr}\bigl(\operatorname{rk}(y),\operatorname{rk}(\hat s)\bigr),
+\end{equation}
+together with the rate of exact agreement and the $3\times3$ confusion matrix over
+$\operatorname{sgn}\in\{-,0,+\}$. Here $\rho$ is Spearman's rank correlation \cite{spearman}, with tied
+values given their mean rank. Below 30 labelled comments per dimension the figures are marked as
+unreliable.

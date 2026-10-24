@@ -1,0 +1,90 @@
+\section{Stage 1: from HAR entries to frames}\label{sec:ingest}
+
+Stage~1 reduces each capture (a HAR~1.2 document \cite{har}) to the API responses that carry data and gives every response an
+identity based on its content. \Cref{fig:funnel} shows the steps and what each one removes.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.50\linewidth}\centering
+\input{figures/funnel}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\linewidth}\centering
+\input{figures/dedup}
+\end{minipage}
+\caption{Left: the ingest funnel, with what each step removes. Right: content identity. Two captures
+of the same data differ only in volatile parts, so they map to one frame with two sightings.}
+\label{fig:funnel}
+\end{figure}
+
+\paragraph{Streaming and file identity.} HAR files are parsed as a stream, so memory use does not
+depend on file size. A file is identified by the hash of its bytes. If a file was already ingested
+with the current ingest version, it is skipped.
+
+\paragraph{Prefilter.} Before any body is decoded, an entry $e$ is kept only if it satisfies a
+conjunction of cheap predicates:
+\begin{equation}
+  K(e) \;=\; [\text{method}\in\{\text{GET},\text{POST}\}]\ \wedge\ [\text{host}\in A]\ \wedge\
+  [\text{path}\notin P^{\ast}_\text{deny}]\ \wedge\ [\text{mime}\notin T_\text{deny}]\ \wedge\ [\text{body}\neq\varepsilon].
+\end{equation}
+$A$ is the set of application hosts. $P^{\ast}_\text{deny}$ is every path that starts with a denied
+prefix: logging, static assets, session, login and promotion endpoints. $T_\text{deny}$ contains the
+media, font and stylesheet MIME types. These checks remove most of the volume (images and video)
+early and cheaply.
+
+\paragraph{Decoding.} A body is base64-decoded if necessary and its anti-hijacking prefix is removed.
+It is then parsed as one JSON value or as a sequence of JSON values (streamed or deferred GraphQL
+delivery). Deferred chunks $c_i$ that carry a path $p_i$ are merged into the initial payload $x_0$
+at that path:
+\begin{equation}
+  x \;=\; x_0 \,\oplus_{p_1} c_1 \oplus_{p_2} \dots \oplus_{p_k} c_k,
+\end{equation}
+where $x\oplus_p c$ replaces the object at path $p$ in $x$ by its key-wise union with $c$. Chunks
+that cannot be placed are kept next to the payload, so no data is lost. HTML documents are searched
+for embedded, server-rendered API results. Each such result becomes a payload of its own in the same
+form as a GraphQL response, so later stages do not need to know which transport delivered it.
+
+\paragraph{Classification.} Each payload becomes a frame
+$f=(\kappa,\ \nu,\ \tau,\ \theta,\ \gamma,\ \text{vars},\ \text{resp},\ v)$:
+\begin{itemize}
+  \item \emph{kind} $\kappa\in\{\text{graphql},\text{rest},\text{html}\}$;
+  \item \emph{API name} $\nu$: the query's name for GraphQL, the path template for REST;
+  \item \emph{path template} $\tau$: numeric path segments replaced by a placeholder;
+  \item \emph{target} $\theta$: the object the call is about, taken from the first matching key in a
+        priority list of variable keys, or from the first numeric path segment;
+  \item \emph{cursor} $\gamma$: the pagination position;
+  \item the request variables, the decoded response, and the viewer $v$, read from the viewer-id
+        cookie or from viewer blocks in the response.
+\end{itemize}
+
+\paragraph{Content identity.} Two observations of the same data should give the same frame. A
+normalisation $N$ deletes request variables that carry no meaning (client build ids, request
+counters, anti-forgery tokens) and response keys that change on every fetch (tracking tokens,
+manifests, status). It also strips the signed query string from CDN URLs. $N$ is applied
+recursively:
+\begin{equation}
+  N(x)=\begin{cases}
+    \{\,k\mapsto N(x_k) : k\in\operatorname{keys}(x)\setminus K_\text{vol}\,\} & x \text{ object}\\
+    [\,N(x_1),\dots,N(x_n)\,] & x \text{ list}\\
+    \operatorname{strip}(x) & x \text{ CDN URL}\\
+    x & \text{otherwise}
+  \end{cases}
+\end{equation}
+The identity of a frame is the hash of its normalised, canonically serialised content:
+\begin{equation}
+  \mathrm{id}(f)=\Hash\bigl(\canon(\kappa,\nu,\tau,\theta,\gamma,N(\text{vars}),N(\text{resp}))\bigr).
+\end{equation}
+Frames are inserted with ``insert if absent'' on $\mathrm{id}$. Each occurrence is also recorded as a
+\emph{sighting} $(\mathrm{id}, \text{file}, \text{index}, t)$. The \emph{observation window} of a frame
+is then
+\begin{equation}
+  W(f)=\Bigl[\min_{s\in\sigma(f)} t_s,\ \max_{s\in\sigma(f)} t_s\Bigr],\qquad \sigma(f)=\text{sightings of } f.
+  \label{eq:window}
+\end{equation}
+
+\begin{property}[Idempotence and order independence]
+Re-ingesting a file adds no frames and no sightings. The frame set is the union of the frame sets of
+all files, so it does not depend on the order in which files are ingested.
+\end{property}
+
+Cookies and headers are never stored. The only identity kept from the request is the viewer id,
+which is needed to exclude the viewer later (\cref{sec:restructure}).

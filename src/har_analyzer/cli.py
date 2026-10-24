@@ -101,6 +101,17 @@ def _browse(args, paths: Paths) -> None:
         raise SystemExit(code)
 
 
+def _media(args, paths: Paths) -> None:
+    from .media.download import MediaOptions, run
+
+    run(paths, MediaOptions(codes=args.code, owners=args.owner, kinds=args.kind, limit=args.limit or None,
+                            with_comments=args.with_comments,
+                            out=args.out, direct=not args.no_direct, browser=not args.no_browser,
+                            har=args.from_har, index=not args.no_index, partial=args.partial,
+                            ffmpeg=args.ffmpeg, port=args.marionette_port, geckodriver=args.geckodriver,
+                            max_posts=args.max_posts, keep_awake=not args.allow_sleep))
+
+
 def _ingest(args, paths: Paths) -> None:
     from .filter import engine
     from .ingest import pipeline as ingest
@@ -109,6 +120,10 @@ def _ingest(args, paths: Paths) -> None:
     ingest.run(paths, force=args.force)
     engine.run(paths, rebuild=args.rebuild)
     restructure.run(paths, whitelist=not args.no_whitelist)
+    if args.media:
+        from .media.download import MediaOptions, run as save_media
+
+        save_media(paths, MediaOptions(browser=False, har=True))   # no browser automation in ingest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -206,11 +221,40 @@ def build_parser() -> argparse.ArgumentParser:
     from .analysis.cli import add_parser as add_analysis_parser
     add_analysis_parser(sub)
 
+    p = sub.add_parser("media", help="save the images and videos of the dataset's posts to data/media/: opens "
+                                     "https://www.instagram.com/<owner>/<p|reel>/<code>/ directly, else in the "
+                                     "running Firefox (started with -marionette)")
+    p.add_argument("--code", nargs="+", metavar="CODE", help="only these posts (shortcode, URL or media_pk)")
+    p.add_argument("--owner", nargs="+", metavar="USERNAME", help="only posts owned or co-authored by these accounts")
+    p.add_argument("--kind", nargs="+", choices=["post", "reel", "carousel", "story"])
+    p.add_argument("--limit", type=int, default=0, help="only the newest N media (0 = all)")
+    p.add_argument("--with-comments", action="store_true",
+                   help="only posts whose comments are in the dataset")
+    p.add_argument("--out", type=Path, help="output directory (default: data/media)")
+    p.add_argument("--no-direct", action="store_true", help="skip the request of the post page without a browser")
+    p.add_argument("--no-browser", action="store_true", help="do not open the post pages in Firefox")
+    p.add_argument("--max-posts", type=int, default=200,
+                   help="posts opened in the browser per run (default: 200, 0 = no cap)")
+    p.add_argument("--marionette-port", type=int, default=2828)
+    p.add_argument("--geckodriver", help="path to geckodriver (default: downloaded by Selenium Manager)")
+    p.add_argument("--allow-sleep", action="store_true", help="let Windows sleep during the browser run")
+    p.add_argument("--from-har", action="store_true",
+                   help="rebuild what is still missing from the HAR files (videos that were played)")
+    p.add_argument("--no-index", action="store_true",
+                   help="with --from-har: do not index HAR files the media converter has not seen yet")
+    p.add_argument("--partial", action="store_true",
+                   help="with --from-har: also save videos that were only partly played during the capture")
+    p.add_argument("--ffmpeg", help="path to ffmpeg, used to mux DASH video + audio (default: ffmpeg on PATH)")
+    p.set_defaults(func=_media)
+
     p = sub.add_parser("ingest", help="run all stages: frames, filter and restructure")
     p.add_argument("--force", action="store_true", help="re-ingest files already ingested")
     p.add_argument("--rebuild", action="store_true", help="re-filter all frames")
     p.add_argument("--no-whitelist", action="store_true",
                    help="keep the posts of all accounts (ignore post_whitelist.txt)")
+    p.add_argument("--media", action="store_true",
+                   help="afterwards save the media files without the browser "
+                        "(= har-analyzer media --no-browser --from-har)")
     p.set_defaults(func=_ingest)
 
     return parser

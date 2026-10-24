@@ -1,0 +1,35 @@
+\section{Exports, pseudonymisation and regression control}\label{sec:export}
+
+\paragraph{Tabular and graph exports.} Every table and view of $D_3$ can be written as CSV or Parquet.
+The full dataset can also be written as one directed, typed multigraph. Its node set is
+$\Users\cup\Media$, and each relation becomes one edge type: follows, likes, reposts, authored, tagged.
+Comments are collapsed to one edge per (account, media) pair, weighted by the number of comments. Edges
+whose endpoints are not nodes are left out.
+
+The \emph{comment graph} is a second graph that links the dataset to analysis~A. Post nodes carry their
+authors, caption, time, counts and mean sentiment. Each rated comment becomes an edge
+$u\to m$ whose weight is its sentiment $\hat s$, with relevance and text as attributes. Unweighted follow
+edges among the commenters are added. In aggregated mode, all comments of $u$ on $m$ form one edge
+with weight $\tfrac1k\sum_{i}\hat s_i$ and multiplicity $k$. Because the weights can be negative,
+layouts that require positive weights must use another attribute.
+
+\paragraph{Pseudonymisation.} With a random salt $\varsigma$ that is drawn once per export, account ids
+and usernames are replaced by $\Hash(\varsigma\,\Vert\,x)$, truncated. Free-text profile fields are
+dropped, and so are the aggregated views, which embed id lists. The mapping is consistent within one
+export, so the graph structure is kept, but it cannot be linked across exports. Comment texts and media
+ids remain. A pseudonymised export is therefore \emph{not} anonymous: comment texts can be searched for.
+The analysis store and labelling samples contain ids and texts as well.
+
+\paragraph{Analysis store.} $D_4$ is never rebuilt. Every analysis run is recorded with its kind, its
+full parameter set and a summary. Results are keyed by run, so runs with different thresholds, prompts
+or seed sets can coexist and be compared. $D_3$ is attached read-only, so results can be joined with
+the dataset, but an analysis can never modify it.
+
+\paragraph{Regression check.} Since $D_3$ is rebuilt from scratch, a broken extractor would silently
+lose data. A local baseline $b_R=\card{R}$ is stored for every table $R$. A later build passes if
+\begin{equation}
+  \card{R}\ge b_R\ \ \forall R\ \text{(data tables)}\qquad\text{and}\qquad \card{\text{errors}}\le b_\text{errors},
+\end{equation}
+while unresolved references are only reported, since they grow naturally with new captures. When a
+reduction is intended, for example after introducing the whitelist, the baseline is updated
+explicitly.

@@ -13,7 +13,8 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # Tables whose rows belong to one media item and are removed together with it.
-MEDIA_TABLES = ("comments", "likes", "reposts", "media_tags", "media_authors", "pending_username_likes")
+MEDIA_TABLES = ("comments", "likes", "reposts", "media_tags", "media_authors", "media_resources",
+                "pending_username_likes")
 
 SUGGEST_PATTERNS = ("sumud", "flotilla")
 

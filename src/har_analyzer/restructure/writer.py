@@ -135,6 +135,18 @@ class DatasetWriter:
         if media_pk and user_id and user_id not in self.viewers:
             self.conn.execute("INSERT OR IGNORE INTO media_authors VALUES (?,?,?)", (media_pk, user_id, role))
 
+    def resource(self, media_pk: str, res: dict, frame: Frame) -> None:
+        # The newest URL wins: it has the latest expiry.
+        self.conn.execute(
+            "INSERT INTO media_resources VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(media_pk, position, role, cdn_key) DO UPDATE SET "
+            "url = CASE WHEN excluded.last_seen >= last_seen THEN excluded.url ELSE url END, "
+            "expires_at = CASE WHEN excluded.last_seen >= last_seen THEN excluded.expires_at ELSE expires_at END, "
+            "first_seen = MIN(first_seen, excluded.first_seen), last_seen = MAX(last_seen, excluded.last_seen)",
+            (media_pk, res["position"], res["role"], res["cdn_key"], res["url"], res.get("width"),
+             res.get("height"), res.get("bandwidth"), res.get("content_length"), res.get("expires_at"),
+             *self.seen(frame)))
+
     def tag(self, media_pk: str, user_id: str) -> None:
         if media_pk and user_id and not self._is_viewer(user_id):
             self.conn.execute("INSERT OR IGNORE INTO media_tags VALUES (?,?)", (media_pk, user_id))

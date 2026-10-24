@@ -11,6 +11,9 @@ STAT_WORDS = {
 # Heading of the follow list dialog.
 LIST_TITLES = ("follower", "followers", "gefolgt", "following")
 PRIVATE = ("dieses konto ist privat", "this account is private")
+# Heading of the lock-icon notice on private profiles (2026-10 layout), followed by "Folge ihm,
+# um Fotos und Videos sehen zu können." Matched as the whole text of one span.
+PRIVATE_NOTICE = ("dieses profil ist privat", "this profile is private") + PRIVATE
 NOT_FOUND = ("diese seite ist leider nicht verfügbar", "sorry, this page isn't available",
              "profil ist nicht verfügbar", "profile isn't available")
 # Shown in a dialog when Instagram throttles or blocks actions.

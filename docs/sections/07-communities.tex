@@ -1,0 +1,77 @@
+\section{Analysis B: communities of structurally similar accounts}\label{sec:communities}
+
+Two accounts count as similar if their \emph{local networks} overlap. That means they follow, are
+followed by, engage with and mention the same accounts and posts. Being directly connected is not
+required. \Cref{fig:communities} shows the pipeline.
+
+\begin{figure}[ht]
+\centering
+\input{figures/communities}
+\caption{Community pipeline. Each account becomes a sparse row over prefixed features. Hub columns
+are removed, the remaining entries are re-weighted and the rows normalised. Pairs above a cosine
+threshold form a graph, and that graph is partitioned.}
+\label{fig:communities}
+\end{figure}
+
+\paragraph{Feature space.} Each feature belongs to one of five \emph{blocks} $b$, with a block
+weight $\beta_b\ge0$. A block with weight $0$ is disabled.
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+block & feature of $u$ & raw value $c_{u,f}$ \\
+\midrule
+follows out   & $o{:}b$ for $(u,b)\in\Fol$ & 1 \\
+followed by   & $i{:}a$ for $(a,u)\in\Fol$ & 1 \\
+engaged media & $m{:}m$ for $m$ liked, commented on or reposted & number of interactions \\
+engaged owner & $w{:}o$ for $o=\mathrm{own}(m)\neq u$ of those media & number of interactions \\
+mentions      & $n{:}v$ for $(u,v)\in\Mn$, $v\neq u$ & number of mentions \\
+\bottomrule
+\end{tabular}
+\end{center}
+The owner block summarises the media block at account level. It is less sparse, so two accounts
+that engage with different posts of the same accounts still overlap.
+
+\paragraph{Weighting.} Let $N$ be the number of accounts that have at least one feature, and let
+$\mathrm{df}_f$ be the number of accounts that have feature $f$. Features shared by more than a
+fraction $\delta$ of all accounts are \emph{hubs}. A very large account followed by almost everyone,
+for example, says nothing about who belongs together, so hubs are removed. The remaining entries are
+weighted with inverse document frequency \cite{tfidf} and normalised to unit length:
+\begin{equation}
+  H=\set{f}{\mathrm{df}_f>\delta N},\qquad
+  x_{u,f}=\beta_{b(f)}\,c_{u,f}\,\log\frac{N}{\mathrm{df}_f}\quad(f\notin H),\qquad
+  \hat x_u=\frac{x_u}{\lVert x_u\rVert_2}.
+\end{equation}
+Only accounts with at least $k_\text{min}$ non-zero features are \emph{eligible}. The others are
+reported as having insufficient data and are not placed in a community, which avoids spurious
+similarity between accounts known from a single edge.
+
+\paragraph{Similarity graph.} With unit vectors, cosine similarity is a dot product,
+$\operatorname{sim}(u,v)=\hat x_u\cdot\hat x_v\in[0,1]$. Pairs are computed with an inverted index:
+for each feature, the list of accounts that have it is stored, and dot products are accumulated only
+for pairs that share a feature. The cost is therefore $\sum_f \card{P_f}^2$ for the posting lists
+$P_f$, instead of $O(n^2)$ for all pairs. Hub pruning bounds the length of the longest lists. The
+graph is
+\begin{equation}
+  G_\tau=(V_\tau, E_\tau),\qquad E_\tau=\set{\{u,v\}}{\operatorname{sim}(u,v)\ge\tau},\qquad
+  V_\tau=\textstyle\bigcup E_\tau,
+\end{equation}
+with the similarity as edge weight.
+
+\paragraph{Partition.} Two methods are available. \emph{Connected components} (union--find) is a
+transparent baseline: a community is any set connected by a chain of similar pairs. \emph{Louvain}
+\cite{louvain} greedily maximises the weighted modularity \cite{newman}
+\begin{equation}
+  Q=\frac1{2m}\sum_{i,j}\Bigl(A_{ij}-\frac{k_ik_j}{2m}\Bigr)\,[c_i=c_j],
+\end{equation}
+where $A_{ij}$ is the edge weight, $k_i$ the weighted degree and $m$ the total edge weight. Louvain
+splits up long chains that the component method would merge into one group. It is randomised, and a
+fixed seed makes runs reproducible. Groups below a minimum size count as unclustered.
+
+\paragraph{Description of a community $S$.} Each community is reported with its size, its
+\emph{density} $\card{E_\tau(S)}/\binom{\card S}{2}$, the mean similarity of its internal edges, the
+mean comment sentiment of its members (from \cref{sec:comments}), the features with the largest summed
+weight $\sum_{u\in S}\hat x_u$ (this explains what the members have in common), and its members with
+the highest degree. Choosing $\tau$ is a modelling decision. A \emph{sweep} computes $E_{\tau_\text{min}}$
+once, filters it for each candidate $\tau$, and tabulates the number of edges, the number of
+communities, the largest community, the number of clustered accounts and $Q$. The threshold is then
+chosen from that table, before a run is stored.

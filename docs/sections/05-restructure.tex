@@ -1,0 +1,116 @@
+\section{Stage 3: restructuring into a relational dataset}\label{sec:restructure}
+
+Stage~3 turns the kept frames into the node sets and relations of \cref{sec:overview}
+(\cref{fig:er}). It runs as a full rebuild in five passes:
+(1) extract and merge,
+(2) resolve deferred username references,
+(3) apply the post whitelist,
+(4) derive mentions,
+(5) record build metadata.
+
+\begin{figure}[ht]
+\centering
+\input{figures/er}
+\caption{Entities (circles) and relations of $D_3$. Solid edges carry no action time. Dashed
+edges carry the time at which the action happened (\cref{sec:coverage}). Every edge also has an
+observation window.}
+\label{fig:er}
+\end{figure}
+
+\paragraph{Shape-based extraction.} The same object shapes (account, media, comment) appear in many
+different queries. Extractors therefore do not navigate to fixed response paths. They walk the
+response tree and test every sub-object against a shape predicate, for example ``has a key and a
+username, is neither media nor comment''. Sub-trees that describe the viewer or embed unrelated
+content are skipped. Which extractor handles a frame is decided by the rule that kept it in stage~2.
+Because of this, renaming a query or adding a new one that returns known shapes only needs a new
+rule.
+
+\paragraph{Processing order.} Some frames refer to their object indirectly, through a short code or
+a username. Frames are therefore processed in the order (rule priority, capture time): profiles first,
+then media, then everything that refers to them (comments, likers, reposts). This order only makes
+reference resolution possible. As \cref{prop:merge} shows, it does not affect the merged values.
+
+\paragraph{Merge semantics.} An entity $x$ is observed in several frames $f_1,\dots,f_m$, and each
+observation $j$ gives a value $a_j$ for attribute $a$ (possibly $\nul$) together with the frame's
+window $W(f_j)=[s_j,t_j]$ from \cref{eq:window}. The stored record is
+\begin{equation}
+  a(x) \;=\; a_{j^\ast},\quad j^\ast=\argmax_{j\,:\,a_j\neq\nul} t_j,\qquad
+  \text{first\_seen}(x)=\min_j s_j,\quad \text{last\_seen}(x)=\max_j t_j .
+  \label{eq:merge}
+\end{equation}
+In words, for every scalar attribute the non-null value from the most recent observation wins, and a
+null never overwrites a value. Relations are \emph{unions} of the tuples observed in all frames,
+$R=\bigcup_{f}R_f$. Each tuple gets the hull of the windows in which it was seen. A follow edge is
+collected from both directions: a follower list of $b$ gives $\set{(a,b)}{a\in\text{list}}$, a
+following list of $a$ gives $\set{(a,b)}{b\in\text{list}}$.
+
+\begin{property}[Order independence]\label{prop:merge}
+\Cref{eq:merge} is implemented as an upsert that compares the incoming $t_j$ with the stored
+last\_seen. $\max$ and $\min$ are commutative and associative, and the choice of $j^\ast$ depends only
+on the $t_j$, so the result is the same for every processing order. If two non-null values carry the
+same $t_j$, the one processed later wins. This can only happen for identical sightings.
+\end{property}
+
+\paragraph{Viewer exclusion.} The viewer's own activity is excluded throughout, by construction and
+not by a filter applied afterwards:
+\begin{equation}
+  R' \;=\; \set{(x,y)\in R}{x\notin\Viewers\ \wedge\ y\notin\Viewers},\qquad
+  \Media' = \set{m\in\Media}{\mathrm{own}(m)\notin\Viewers}.
+\end{equation}
+
+\paragraph{Deferred resolution.} Some like edges arrive with a username instead of an id. They are
+held back, and once all users are known they are joined with $\Users$ on the username. Names that
+cannot be resolved are counted and listed but never guessed. Every username observed for an id is
+kept as a history, so renamed accounts can still be resolved.
+
+\paragraph{Post whitelist.} The study can be restricted to the posts of a listed set of accounts
+$W\subseteq\Users$. Names are resolved through the username history, so a renamed account still
+matches. A media item is kept if its owner \emph{or any co-author} is listed:
+\begin{equation}
+  \Media_W=\set{m\in\Media}{\mathrm{own}(m)\in W\ \vee\ \exists u\in W: (u,m,\cdot)\in\Au},\qquad
+  R_W = R\cap(\Users\times\Media_W)
+\end{equation}
+for every media-dependent relation $R\in\{\Cm,\Lk,\Rp,\Tg,\Au\}$ (\cref{fig:whitelist}). The
+account-level relations $\Fol$ and related accounts are \emph{not} restricted: the follow graph is
+context for every analysis, not part of a post. The whitelist runs before mention extraction, so
+mentions only come from the comments and captions that remain. Its hash and the number of dropped
+rows are written to the build metadata. For example, a whitelist with the official accounts of one
+campaign reduces $\Media$ to that campaign's posts, while the follow graph around its audience is
+kept in full.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[c]{0.48\linewidth}\centering\input{figures/whitelist}\end{minipage}\hfill
+\begin{minipage}[c]{0.48\linewidth}\centering\input{figures/merge}\end{minipage}
+\caption{Left: the whitelist keeps $\Media_W$ and removes all comments, likes, reposts and tags of
+the other media, while $\Fol$ is kept. Right: merging one attribute over four observations. The null
+at $t_4$ does not overwrite the value from $t_3$, so the stored value is $c$.}
+\label{fig:whitelist}
+\end{figure}
+
+\paragraph{Mentions.} A mention relation is derived from the text of comments and captions:
+\begin{equation}
+  \Mn=\set{(\mathrm{author}(x),\ \rho(n),\ \mathrm{time}(x))}{x\in\Comments\cup\text{captions},\ n\in\mu(x)},
+\end{equation}
+where $\mu(x)$ is the set of distinct, lower-cased handle tokens in $x$ (e-mail addresses excluded,
+sentence punctuation removed). $\rho(n)$ resolves a name to an id, or to $\nul$ if the name is
+unknown. $\mathrm{time}(x)$ is the comment time, or the publication time for captions. If the text was
+\emph{edited}, $\mathrm{time}(x)=\nul$, because the mention may have been added by the edit.
+
+\subsection{Time semantics and coverage}\label{sec:coverage}
+The dataset holds two kinds of time that must not be confused. \emph{Action time} is reported by the
+platform: when a media item was published, a caption last edited, or a comment written. \emph{Observation
+time} (first\_seen, last\_seen) is the time at which the pipeline saw a row, and says nothing about
+when the action happened. Likes, follows, tags, reposts and co-authoring have \emph{no} action time.
+The event view therefore contains only posts, caption edits, comments, replies and mentions, each as
+$(\text{actor},\text{target},t)$.
+
+The collected lists are samples, not complete enumerations. For each account and relation the
+dataset reports the \emph{coverage}
+\begin{equation}
+  c_\text{in}(u)=\frac{\card{\set{a}{(a,u)\in\Fol}}}{n_\text{followers}(u)},\qquad
+  c_\text{out}(u)=\frac{\card{\set{b}{(u,b)\in\Fol}}}{n_\text{following}(u)},\qquad
+  c_\Lk(m)=\frac{\card{\set{u}{(u,m)\in\Lk}}}{n_\text{likes}(m)},
+\end{equation}
+and the same for comments. Here $n_\ast$ are the totals reported by the platform. Every result based
+on absolute counts has to be read together with these ratios.

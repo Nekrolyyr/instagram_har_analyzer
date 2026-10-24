@@ -1,0 +1,37 @@
+\begin{tikzpicture}[node distance=5mm and 4.5mm,
+                    stage/.append style={minimum width=18mm}, store/.append style={minimum width=14mm}]
+  % row 1: main chain
+  \node[store] (har) {HAR\\captures};
+  \node[stage, right=of har] (s1) {1 Frames\\\scriptsize ingest, dedupe};
+  \node[store, right=of s1] (d1) {$D_1$\\frames};
+  \node[stage, right=of d1] (s2) {2 Filter\\\scriptsize ordered rules};
+  \node[store, right=of s2] (d2) {$D_2$\\kept};
+  \node[stage, right=of d2] (s3) {3 Restructure\\\scriptsize nodes, edges};
+  \node[store, right=of s3] (d3) {$D_3$\\dataset};
+  \foreach \a/\b in {har/s1, s1/d1, d1/s2, s2/d2, d2/s3, s3/d3} \draw[flow] (\a) -- (\b);
+
+  % side inputs of row 1
+  \node[extin, above=4mm of s2] (rules) {rule set + version};
+  \node[extin, above=4mm of s3] (wl) {post whitelist};
+  \draw[->, ext, thick] (rules) -- (s2);
+  \draw[->, ext, thick] (wl) -- (s3);
+
+  % row 2, right: consumers of D3
+  \node[stage, below=10mm of d3] (ex) {Export\\\scriptsize CSV, Parquet, GraphML};
+  \node[stage, left=7mm of ex] (s4) {4 Analyse\\\scriptsize comments, communities,\\[-2pt]\scriptsize activation};
+  \node[store, left=of s4] (d4) {$D_4$\\analysis};
+  \node[extin, below=4mm of s4] (cfg) {analysis config, local LLM server};
+  \draw[flow] (d3) -- (ex);
+  \draw[flow] (d3.south west) -- (s4.north east);
+  \draw[flow] (s4) -- (d4);
+  \draw[->, ext, thick] (cfg) -- (s4);
+
+  % row 2, left: enrichment loop
+  \node[stage, draw=ext, below=10mm of s1] (tg) {Target\\selection};
+  \node[stage, draw=ext, below=10mm of har] (col) {Collector /\\automation};
+  \draw[loopflow] (d3.east) -- ++(3mm,0) |- ([yshift=-4mm]cfg.south) -| (tg.south);
+  \draw[loopflow] (tg) -- (col);
+  \draw[loopflow] (col) -- (har);
+  \node[note, text=ext, anchor=north] at ($(tg.south |- cfg.south)!0.5!(cfg.south) + (0,-4.5mm)$)
+       {enrichment loop: $D_3$ decides which accounts are fetched next};
+\end{tikzpicture}

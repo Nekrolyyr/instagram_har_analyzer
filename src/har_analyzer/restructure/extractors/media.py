@@ -1,6 +1,7 @@
 """Media extraction: posts, reels, feeds, single media detail and reposts."""
 
 from ...frames.model import Frame
+from ...media.urls import media_resources
 from ..shapes import is_media, is_user, parse_comment, parse_media, parse_user, walk
 from ..writer import DatasetWriter
 
@@ -22,6 +23,8 @@ def emit_media(obj: dict, frame: Frame, w: DatasetWriter) -> str | None:
     if not pk:
         return None
     w.author(pk, media["owner_id"], "owner")
+    for res in media_resources(obj):
+        w.resource(pk, res, frame)
 
     for co in obj.get("coauthor_producers") or []:
         w.author(pk, w.user(parse_user(co), frame), "coauthor")

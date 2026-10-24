@@ -99,6 +99,9 @@ const stats = findStats(owner);
 const main = document.querySelector("main") || document.body;
 const dialogs = [...document.querySelectorAll('[role="dialog"]')];
 const { followers, following } = stats;
+// Private notice: a span whose whole text is "Dieses Profil ist privat" (next to a lock icon).
+const privateNotice = [...main.querySelectorAll("span, h2")].some(
+  (el) => !el.closest('[role="dialog"]') && arguments[1].includes(clean(el.innerText)));
 return {
   url: location.href,
   has_header: !!(stats.posts || followers || following),
@@ -107,6 +110,7 @@ return {
   followers_text: followers ? followers.text : null,
   followers_title: followers ? followers.title : null,
   following_text: following ? following.text : null,
+  private_notice: privateNotice,
   main_text: (main.innerText || "").slice(0, 5000),
   dialog_text: dialogs.map((d) => d.innerText || "").join(" | ").slice(0, 3000),
 };
@@ -240,7 +244,7 @@ class InstagramPage:
         self.driver.refresh()
 
     def profile_info(self) -> ProfileInfo:
-        return ProfileInfo(**self._js(PROFILE_JS, self.username))
+        return ProfileInfo(**self._js(PROFILE_JS, self.username, list(texts.PRIVATE_NOTICE)))
 
     # ------------------------------------------------------------------ lists
 

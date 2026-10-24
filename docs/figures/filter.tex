@@ -1,0 +1,25 @@
+\begin{tikzpicture}[node distance=5mm and 6mm, decision/.append style={aspect=1.7}]
+  \node[stage, minimum width=12mm] (f) {frame $f$};
+  \node[decision, right=of f] (d) {drop\\rule?};
+  \node[decision, right=of d] (k) {keep\\rule?};
+  \node[decision, right=of k] (e) {enabled?};
+  \node[decision, right=of e] (g) {$\mathrm{ok}\wedge\mathrm{ent}$?};
+  \node[kept, right=of g] (keep) {keep $\to D_2$\\[-1pt]\scriptsize + rule id, category};
+
+  \node[dropped, below=6mm of d] (x1) {drop:\\ noise / viewer};
+  \node[dropped, below=6mm of k] (x2) {drop:\\ unmatched};
+  \node[dropped, below=6mm of e] (x3) {drop:\\ disabled};
+  \node[dropped, below=6mm of g] (x4) {drop:\\ error / empty};
+
+  \draw[flow] (f) -- (d);
+  \draw[flow] (d) -- node[above, font=\scriptsize]{no} (k);
+  \draw[flow] (k) -- node[above, font=\scriptsize]{yes} (e);
+  \draw[flow] (e) -- node[above, font=\scriptsize]{yes} (g);
+  \draw[flow] (g) -- node[above, font=\scriptsize]{yes} (keep);
+  \draw[dropflow] (d) -- node[left, font=\scriptsize]{yes} (x1);
+  \draw[dropflow] (k) -- node[left, font=\scriptsize]{no} (x2);
+  \draw[dropflow] (e) -- node[left, font=\scriptsize]{no} (x3);
+  \draw[dropflow] (g) -- node[left, font=\scriptsize]{no} (x4);
+
+  \node[note, above=2mm of k] {rules evaluated in order; first match wins};
+\end{tikzpicture}

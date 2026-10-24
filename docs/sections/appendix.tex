@@ -1,0 +1,51 @@
+\section{Symbols and stores}\label{app:symbols}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+Symbol & Meaning & Store / table \\
+\midrule
+$\Har$, $e$ & captures, HTTP entries & HAR files \\
+$\Frames$, $\sigma(f)$, $W(f)$ & frames, sightings, observation window & $D_1$ \code{frames}, \code{frame\_sightings} \\
+$d(f)$, $\mathcal R$ & filter decision, ordered rule list & $D_2$ \code{filter\_decisions}, \code{filtered\_frames} \\
+$\Viewers$ & logged-in accounts of the captures & $D_1$/$D_2$ \code{viewers} \\
+$\Users$, $\Media$, $\Comments$ & accounts, media, comments & $D_3$ \code{users}, \code{media}, \code{comments} \\
+$\Fol$ & follow relation $(a,b)$: $a$ follows $b$ & $D_3$ \code{follows} \\
+$\Lk$, $\Rp$, $\Tg$ & likes, reposts, tags & $D_3$ \code{likes}, \code{reposts}, \code{media\_tags} \\
+$\Au$ & authorship (owner, co-author) & $D_3$ \code{media\_authors} \\
+$\Mn$ & mentions with time & $D_3$ \code{mentions} \\
+$c_\ast$ & coverage ratios & $D_3$ \code{v\_coverage} \\
+$s(u)$ & target priority & target file \\
+$\hat s$, $\pi$, $h$ & comment score, answer mass, prompt hash & $D_4$ \code{comment\_ratings}, \code{prompts} \\
+$\hat x_u$, $E_\tau$ & feature vector, similarity edges & $D_4$ \code{similarity\_edges}, \code{community\_*} \\
+$A, E_0, E_1, E_2$ & activation levels & $D_4$ \code{activation\_users}, \code{activation\_results} \\
+\bottomrule
+\end{tabularx}
+\caption{Notation and where the corresponding data is stored.}
+\label{tab:symbols}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X l@{}}
+\toprule
+Parameter & Role & Default \\
+\midrule
+$w_R$ & target score weights (comment; mention target, co-author; others) & 3; 2; 1 \\
+$n$ & nominal list size per follower / following list (automation) & 50 / 100 \\
+$k$, $t$ & stall detection: steps / seconds without growth & 3 / 8\,s \\
+step / time cap & per list & 40 / 180\,s \\
+$K$ & candidate tokens per scoring request & 40 \\
+$\pi_\text{min}$ & minimum answer mass & 0.05 \\
+$\beta_b$ & block weights (follows out, followed by, media, owner, mentions) & 1, 1, 1, 0.5, 0.5 \\
+$\delta$ & hub fraction & 0.05 \\
+$k_\text{min}$ & minimum number of features & 3 \\
+$\tau$ & similarity threshold & 0.5 \\
+min.\ size & smallest reported community & 3 \\
+$\Int$ & interactions that count as primary exposure & likes, comments, reposts \\
+\bottomrule
+\end{tabularx}
+\caption{Configurable parameters referred to in the text, with their defaults.}
+\label{tab:params}
+\end{table}

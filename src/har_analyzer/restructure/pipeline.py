@@ -17,7 +17,8 @@ from .writer import DatasetWriter
 log = logging.getLogger(__name__)
 
 TABLES = ("users", "media", "comments", "follows", "likes", "reposts", "media_authors",
-          "media_tags", "related_accounts", "mentions", "unresolved_usernames", "extract_errors")
+          "media_tags", "media_resources", "related_accounts", "mentions", "unresolved_usernames",
+          "extract_errors")
 
 
 def _table_exists(conn, name: str) -> bool:
