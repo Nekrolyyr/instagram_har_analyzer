@@ -43,6 +43,8 @@ CREATE TABLE media (
     taken_at INTEGER, caption TEXT, like_count INTEGER, comment_count INTEGER, mean_sentiment REAL,
     n_rated INTEGER, thumbnail BLOB
 );
+CREATE TABLE media_files (media_pk TEXT, position INTEGER, kind TEXT, file TEXT, audio TEXT,
+                          PRIMARY KEY (media_pk, position));
 CREATE TABLE media_reach (
     media_pk TEXT PRIMARY KEY, direct_idx BLOB, direct_t BLOB, hop_idx BLOB, hop_t BLOB,
     direct_count INTEGER, hop_count INTEGER, absorbed_reached INTEGER

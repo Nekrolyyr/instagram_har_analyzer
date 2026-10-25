@@ -56,7 +56,7 @@ def _export(args, paths: Paths) -> None:
                                  influencer_min=args.influencer_min, seed=args.seed, reuse_layout=args.reuse_layout,
                                  pseudonymize=args.pseudonymize, anonymize=not args.no_anonymize,
                                  anonymize_below=args.anonymize_below, no_text=args.no_text,
-                                 thumbnails=not args.no_thumbnails))
+                                 thumbnails=not args.no_thumbnails, media_files=not args.no_media_files))
         return
     from .restructure import export
 
@@ -189,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--no-anonymize", action="store_true", help="keep the identities of small accounts")
     g.add_argument("--no-text", action="store_true", help="leave comment texts and captions out of the bundle")
     g.add_argument("--no-thumbnails", action="store_true", help="leave media thumbnails out of the bundle")
+    g.add_argument("--no-media-files", action="store_true",
+                   help="do not put the downloaded media next to the bundle (<bundle dir>/media/)")
     p.set_defaults(func=_export)
 
     p = sub.add_parser("check", help="compare dataset counts with the local baseline (data/baseline.json)")

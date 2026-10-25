@@ -16,8 +16,8 @@ from ..analysis import store
 from ..config import Paths
 from ..restructure import whitelist
 from ..restructure.export import Pseudonymizer
-from . import (SCHEMA_VERSION, absorb, anonymize, clouds, communities, graph, overlap, reach, sentiment, thumbnails,
-               timing)
+from . import (SCHEMA_VERSION, absorb, anonymize, clouds, communities, graph, media_files, overlap, reach, sentiment,
+               thumbnails, timing)
 from .bundle import BundleWriter, blob, read_previous
 from .communities import UNCLUSTERED
 from .layout import macro
@@ -47,6 +47,7 @@ class ViewerOptions:
     anonymize_below: int | None = None
     no_text: bool = False
     thumbnails: bool = True
+    media_files: bool = True
 
 
 def _config(paths: Paths, opts: ViewerOptions) -> dict:
@@ -339,8 +340,10 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
                                  None if opts.no_text else hide_text(text), score, sent.relevance.get(comment_pk)))
         writer.rows("comments", comment_rows)
 
-        thumbs = thumbnails.Index(paths.data / "media") if opts.thumbnails else None
-        media_rows, reach_rows = [], []
+        index = thumbnails.Index(paths.data / "media") if opts.thumbnails or opts.media_files else None
+        thumbs = index if opts.thumbnails else None
+        files = media_files.Exporter(index, out.parent / "media") if opts.media_files else None
+        media_rows, reach_rows, file_rows = [], [], []
         for media_pk, code, owner_id, kind, taken_at, caption, likes, n_comments in conn.execute(
                 "SELECT media_pk, code, owner_id, kind, taken_at, caption, like_count, comment_count FROM ds.media"):
             owner_g = g.index.get(owner_id)
@@ -352,12 +355,18 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
                                taken_at, None if opts.no_text else hide_text(caption), likes, n_comments,
                                None if s is None else round(s.mean, 4), None if s is None else s.n,
                                thumbs.thumbnail(code, cfg["thumbnail_px"]) if thumbs else None))
+            if files:
+                file_rows += files.export(code, public_pk)
             r = media_reach.get(media_pk, reach.MediaReach())
             d_idx, d_t, h_idx, h_t = r.arrays(t0)
             reach_rows.append((public_pk, d_idx.tobytes(), d_t.tobytes(), h_idx.tobytes(), h_t.tobytes(),
                                len(d_idx), len(h_idx), r.absorbed_reached))
         writer.rows("media", media_rows)
         writer.rows("media_reach", reach_rows)
+        writer.rows("media_files", file_rows)
+        if files:
+            log.info("Media files: %d of %d posts, %d files (%d written) in %s",
+                     len({r[0] for r in file_rows}), len(media_rows), len(file_rows), files.written, files.dir)
         writer.rows("timeline", timing.histogram(t_all, kind_all))
         path = writer.close()
 

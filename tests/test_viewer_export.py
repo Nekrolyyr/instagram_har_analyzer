@@ -7,7 +7,7 @@ from conftest import small_dataset
 
 from har_analyzer.analysis import store
 from har_analyzer.config import Paths
-from har_analyzer.viewer_export import absorb, anonymize, graph, reach, sentiment, timing
+from har_analyzer.viewer_export import absorb, anonymize, graph, reach, sentiment, thumbnails, timing
 from har_analyzer.viewer_export.communities import UNCLUSTERED, palette
 from har_analyzer.viewer_export.layout import fa3d, macro, no_overlap
 from har_analyzer.viewer_export.pipeline import ViewerOptions, run
@@ -286,6 +286,27 @@ def test_pipeline_anonymizes_small_accounts(viewer_dataset, tmp_path, caplog):
     ids = [sorted(sqlite3.connect(p).execute("SELECT user_id FROM nodes")) for p in (a, b)]
     assert ids[0] == ids[1]
     assert f"Reusing {len(nodes)} of {len(nodes)} positions" in caplog.text
+
+
+def test_pipeline_exports_media_files(viewer_dataset, tmp_path, monkeypatch):
+    monkeypatch.setattr(thumbnails.shutil, "which", lambda _: None)        # no ffmpeg: video and audio stay apart
+    folder = viewer_dataset.data / "media" / "owner"
+    folder.mkdir(parents=True)
+    for name in ("2026-01-01_CODE1_1.jpg", "2026-01-01_CODE1_2.mp4", "2026-01-01_CODE1_2.audio.m4a",
+                 "2026-01-01_OTHER.jpg"):
+        (folder / name).write_bytes(name.encode())
+    out = run(viewer_dataset, ViewerOptions(out=tmp_path / "v" / "b.netview", thumbnails=False))
+    conn = sqlite3.connect(out)
+    rows = conn.execute("SELECT * FROM media_files ORDER BY position").fetchall()
+    conn.close()
+    assert rows == [("M1", 1, "image", "M1_1.jpg", None), ("M1", 2, "video", "M1_2.mp4", "M1_2.audio.m4a")]
+    media = tmp_path / "v" / "media"
+    assert sorted(p.name for p in media.iterdir()) == ["M1_1.jpg", "M1_2.audio.m4a", "M1_2.mp4"]
+    assert (media / "M1_2.mp4").read_bytes() == b"2026-01-01_CODE1_2.mp4"
+    run(viewer_dataset, ViewerOptions(out=tmp_path / "v" / "b.netview", thumbnails=False))   # up to date: kept
+    no_files = run(viewer_dataset, ViewerOptions(out=tmp_path / "w.netview", thumbnails=False, media_files=False))
+    assert sqlite3.connect(no_files).execute("SELECT COUNT(*) FROM media_files").fetchone()[0] == 0
+    assert not (tmp_path / "media").exists()
 
 
 def test_reuse_layout_keeps_positions(viewer_dataset, tmp_path):
