@@ -7,7 +7,7 @@ from conftest import small_dataset
 
 from har_analyzer.analysis import store
 from har_analyzer.config import Paths
-from har_analyzer.viewer_export import absorb, graph, reach, sentiment, timing
+from har_analyzer.viewer_export import absorb, anonymize, graph, reach, sentiment, timing
 from har_analyzer.viewer_export.communities import UNCLUSTERED, palette
 from har_analyzer.viewer_export.layout import fa3d, macro, no_overlap
 from har_analyzer.viewer_export.pipeline import ViewerOptions, run
@@ -209,7 +209,7 @@ def test_sentiment_matrix_uses_post_authors_and_reply_parents(viewer_dataset):
 
 
 def test_pipeline_writes_a_complete_bundle(viewer_dataset):
-    out = run(viewer_dataset, ViewerOptions(thumbnails=False))
+    out = run(viewer_dataset, ViewerOptions(thumbnails=False, anonymize=False))
     conn = sqlite3.connect(out)
     meta = dict(conn.execute("SELECT key, value FROM meta"))
     n = int(meta["node_count"])
@@ -242,6 +242,50 @@ def test_pipeline_is_deterministic_and_pseudonymizes(viewer_dataset, tmp_path):
     assert pa == cb.execute("SELECT data FROM arrays WHERE name = 'position'").fetchone()[0]
     assert all(u.startswith("u_") for (u,) in cb.execute("SELECT username FROM nodes"))
     assert cb.execute("SELECT COUNT(*) FROM comments WHERE text IS NOT NULL").fetchone()[0] == 0
+
+
+def test_anonymizer_hides_small_and_unknown_accounts():
+    users = {"S": {"follower_count": 9999}, "B": {"follower_count": 10000}, "N": {"follower_count": None}}
+    anon = anonymize.Anonymizer(users, 10000, "salt", {"small": "S", "big": "B"})
+    assert [anon.hides(u) for u in ("S", "B", "N", "X")] == [True, False, True, True]
+    assert anon.user_id("B") == "B" and anon.user_id("S") not in ("S", None)
+    assert anon.username("B", "big") == "big" and anon.username("S", "small").startswith("u_")
+    text = anon.text("thanks @small, @big and @stranger. mail a@b.ch")
+    assert "@small" not in text and "@big and" in text and "@stranger" not in text
+    assert text.endswith(". mail a@b.ch")                      # sentence dot kept, e-mail left alone
+    assert anon.handle("Small") == anon.username("S", "small")
+    assert anon.media_pk("P", {"B"}) == "P" and anon.media_pk("P", {"B", "S"}) != "P"
+    assert anon.media_pk("P", set()) != "P"
+
+
+def test_pipeline_anonymizes_small_accounts(viewer_dataset, tmp_path, caplog):
+    conn = sqlite3.connect(viewer_dataset.dataset_db)
+    conn.execute("UPDATE comments SET text = 'thanks @b and @owner' WHERE comment_pk = 'c1'")
+    conn.commit()
+    conn.close()
+    a = run(viewer_dataset, ViewerOptions(out=tmp_path / "a.netview", thumbnails=False))
+    cb = sqlite3.connect(a)
+    nodes = {name: (user_id, full_name) for user_id, name, full_name in
+             cb.execute("SELECT user_id, username, full_name FROM nodes")}
+    assert nodes["owner"][0] == "O" and nodes["influencer"][0] == "I"   # >= 10000 followers stay
+    hidden = {name: v for name, v in nodes.items() if name not in ("owner", "influencer")}
+    assert len(hidden) == 4 and all(name.startswith("u_") for name in hidden)
+    assert not {user_id for user_id, _ in hidden.values()} & set("ABCDEF")
+    assert all(full_name is None for _, full_name in hidden.values())
+    assert all(u.startswith("u_") for (u,) in cb.execute("SELECT username FROM absorbed"))
+    assert not {u for (u,) in cb.execute("SELECT user_id FROM comments")} & set("ABC")
+    text = cb.execute("SELECT text FROM comments WHERE comment_pk = 'c1'").fetchone()[0]
+    assert "@owner" in text and "@b " not in text
+    assert cb.execute("SELECT code FROM media WHERE media_pk = 'M1'").fetchone()[0] == "CODE1"  # owner is public
+    labels = [label for (label,) in cb.execute("SELECT label FROM communities WHERE is_source = 0")]
+    assert labels and not any(name in label.split(", ") for label in labels for name in "abcd")
+    assert cb.execute("SELECT value FROM meta WHERE key = 'anonymized_below'").fetchone()[0] == "10000"
+    # the salt is kept, so ids are stable across exports and --reuse-layout finds every node
+    caplog.set_level("INFO")
+    b = run(viewer_dataset, ViewerOptions(out=tmp_path / "b.netview", thumbnails=False, reuse_layout=a))
+    ids = [sorted(sqlite3.connect(p).execute("SELECT user_id FROM nodes")) for p in (a, b)]
+    assert ids[0] == ids[1]
+    assert f"Reusing {len(nodes)} of {len(nodes)} positions" in caplog.text
 
 
 def test_reuse_layout_keeps_positions(viewer_dataset, tmp_path):

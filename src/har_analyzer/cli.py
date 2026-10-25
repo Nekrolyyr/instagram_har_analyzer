@@ -54,7 +54,8 @@ def _export(args, paths: Paths) -> None:
 
         run(paths, ViewerOptions(out=args.out, community_run=args.community_run, run_communities=args.run_communities,
                                  influencer_min=args.influencer_min, seed=args.seed, reuse_layout=args.reuse_layout,
-                                 pseudonymize=args.pseudonymize, no_text=args.no_text,
+                                 pseudonymize=args.pseudonymize, anonymize=not args.no_anonymize,
+                                 anonymize_below=args.anonymize_below, no_text=args.no_text,
                                  thumbnails=not args.no_thumbnails))
         return
     from .restructure import export
@@ -182,6 +183,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--seed", type=int, help="layout seed (default from analysis.toml: 42)")
     g.add_argument("--reuse-layout", type=Path, metavar="FILE.netview",
                    help="start from the positions and community colours of an earlier bundle")
+    g.add_argument("--anonymize-below", type=int, metavar="N",
+                   help="obfuscate ids, usernames, names and bios of accounts with fewer followers "
+                        "(default from analysis.toml: 10000)")
+    g.add_argument("--no-anonymize", action="store_true", help="keep the identities of small accounts")
     g.add_argument("--no-text", action="store_true", help="leave comment texts and captions out of the bundle")
     g.add_argument("--no-thumbnails", action="store_true", help="leave media thumbnails out of the bundle")
     p.set_defaults(func=_export)

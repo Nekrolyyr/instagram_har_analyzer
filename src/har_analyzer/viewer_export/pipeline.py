@@ -16,7 +16,8 @@ from ..analysis import store
 from ..config import Paths
 from ..restructure import whitelist
 from ..restructure.export import Pseudonymizer
-from . import SCHEMA_VERSION, absorb, clouds, communities, graph, overlap, reach, sentiment, thumbnails, timing
+from . import (SCHEMA_VERSION, absorb, anonymize, clouds, communities, graph, overlap, reach, sentiment, thumbnails,
+               timing)
 from .bundle import BundleWriter, blob, read_previous
 from .communities import UNCLUSTERED
 from .layout import macro
@@ -42,6 +43,8 @@ class ViewerOptions:
     seed: int | None = None
     reuse_layout: Path | None = None
     pseudonymize: bool = False
+    anonymize: bool = True
+    anonymize_below: int | None = None
     no_text: bool = False
     thumbnails: bool = True
 
@@ -52,7 +55,19 @@ def _config(paths: Paths, opts: ViewerOptions) -> dict:
         cfg["influencer_min"] = opts.influencer_min
     if opts.seed is not None:
         cfg["seed"] = opts.seed
+    if opts.anonymize_below is not None:
+        cfg["anonymize_below"] = opts.anonymize_below
     return cfg
+
+
+def _known_names(conn) -> dict[str, str]:
+    """Lower-case username (current or earlier) → user_id."""
+    names = {}
+    for name, user_id in conn.execute("SELECT lower(username), user_id FROM ds.username_history "
+                                      "UNION ALL SELECT lower(username), user_id FROM ds.users"):
+        if name:
+            names[name] = user_id
+    return names
 
 
 def _whitelist_ids(conn, paths: Paths) -> set[str]:
@@ -100,6 +115,20 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
         users = {r["user_id"]: dict(r) for r in conn.execute(f"SELECT {', '.join(USER_COLUMNS)} FROM ds.users")}
         whitelist_ids = _whitelist_ids(conn, paths)
         influencer_ids = {u for u, r in users.items() if (r["follower_count"] or 0) > cfg["influencer_min"]}
+        anon = None
+        if opts.anonymize and not pseudo:
+            anon = anonymize.Anonymizer(users, cfg["anonymize_below"],
+                                        anonymize.load_salt(paths.data / "viewer_anonymize.salt"), _known_names(conn))
+            log.info("Anonymising %d accounts with fewer than %d followers", len(anon.hidden), anon.below)
+        hide_id = pseudo or (anon.user_id if anon else (lambda v: v))
+
+        def hide_name(user_id, name):
+            if pseudo:
+                return "u_" + pseudo(name) if name else name
+            return anon.username(user_id, name) if anon else name
+
+        hide_profile = (lambda u: True) if pseudo else (anon.hides if anon else (lambda u: False))
+        hide_text = anon.text if anon else (lambda v: v)
 
         g = graph.build(conn)
         log.info("User graph: %d users, %d linked pairs", g.n, len(g.links))
@@ -123,7 +152,7 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
         previous_pos, previous_comms = ({}, {})
         if opts.reuse_layout:
             previous_pos, previous_comms = read_previous(opts.reuse_layout)
-            _keep_colours(comms, visible_users, previous_comms)
+            _keep_colours(comms, [hide_id(u) for u in visible_users], previous_comms)
 
         sent = sentiment.compute(conn, node_of_user, community_of, cfg)
         community_of_g = {gi: community_of[absorption.node_of[gi]] for gi in range(g.n)
@@ -148,7 +177,8 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
 
         previous = None
         if previous_pos:
-            previous = {i: previous_pos[u] for i, u in enumerate(visible_users) if u in previous_pos}
+            previous = {i: previous_pos[hide_id(u)] for i, u in enumerate(visible_users)
+                        if hide_id(u) in previous_pos}
             log.info("Reusing %d of %d positions from %s", len(previous), n, opts.reuse_layout)
         pos, centres, sphere_r = layout(src, dst, weight, radius, community_arr, members, ov,
                                         macro.symmetric_sentiment(sent.matrix), mean_sent, cfg, previous)
@@ -175,17 +205,13 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
 
         # ---------------------------------------------------------- write
         writer = BundleWriter(out)
-        hide_id = pseudo or (lambda v: v)
-
-        def hide_name(name):
-            return ("u_" + pseudo(name)) if pseudo and name else name
-
         info = store.build_info(conn)
         extent = float(np.linalg.norm(pos, axis=1).max() + radius.max()) if n else 1.0
         writer.meta(schema_version=SCHEMA_VERSION, built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     dataset_built_at=info.get("built_at"), whitelist_sha256=info.get("whitelist_sha256"),
                     community_run_id=run_id, influencer_min=cfg["influencer_min"], t0=t0, t_min=0.0,
                     t_max=t_max - t0, node_count=n, edge_count=len(edges), pseudonymized=bool(pseudo),
+                    anonymized_below=anon.below if anon else None,
                     no_text=opts.no_text, colours=COLOURS, size_base=cfg["size_base"], size_k=cfg["size_k"],
                     sentiment_prompt=sent.prompt_hash, stance_prompt=sent.stance_prompt_hash,
                     edge_types=graph.TYPE_BITS, flags=FLAG_BITS, extent=extent,
@@ -241,7 +267,8 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
                 forward = bool(link.direction & (graph.FORWARD if leaf < h else graph.BACKWARD))
                 backward = bool(link.direction & (graph.BACKWARD if leaf < h else graph.FORWARD))
                 leaf_user = g.ids[leaf]
-                absorbed_rows.append((host, hide_id(leaf_user), hide_name(users.get(leaf_user, {}).get("username")),
+                absorbed_rows.append((host, hide_id(leaf_user),
+                                      hide_name(leaf_user, users.get(leaf_user, {}).get("username")),
                                       link.types, (1 if forward else 0) | (2 if backward else 0),
                                       int(t_all[leaf]) if math.isfinite(t_all[leaf]) else None, int(kind_all[leaf])))
         offsets = np.cumsum([0] + [len(t) for t in absorbed_times])
@@ -255,8 +282,8 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
             r = users.get(u, {"user_id": u})
             s = sent.node.get(i)
             node_rows.append((
-                i, hide_id(u), hide_name(r.get("username")),
-                None if pseudo else r.get("full_name"), None if pseudo else r.get("biography"),
+                i, hide_id(u), hide_name(u, r.get("username")),
+                None if hide_profile(u) else r.get("full_name"), None if hide_profile(u) else r.get("biography"),
                 r.get("is_verified"), r.get("is_private"), r.get("follower_count"), r.get("following_count"),
                 r.get("media_count"), r.get("profile_fetched"),
                 None if community_of[i] == UNCLUSTERED else community_of[i], int(flags[i]), int(absorbed_count[i]),
@@ -264,16 +291,33 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
                 None if s is None else round(s.mean, 4), None if s is None else s.n))
         writer.rows("nodes", node_rows)
 
+        def hide_media(media_pk):
+            return anon.media_pk(media_pk, authors.get(media_pk, set())) if anon else media_pk
+
+        hidden_codes = {code for media_pk, code in conn.execute("SELECT media_pk, code FROM ds.media")
+                        if hide_media(media_pk) != media_pk} if anon else set()
+
+        def hide_feature(label):   # communities.FEATURE_LABELS: "follows @name", "post CODE", …
+            if label.startswith("post ") and label[5:] in hidden_codes:
+                return "post of an anonymised account"
+            return anon.text(label)
+
         comm_rows = []
         for c, cloud, centre, sr in zip(comms, community_clouds, centres, sphere_r):
             s = sent.community.get(c.id)
+            label, top_users, top_features = c.label, c.top_users, c.top_features
+            if anon:
+                top_users = [anon.handle(name) for name in top_users]
+                top_features = [hide_feature(f) for f in top_features]
+                if not c.is_source:
+                    label = ", ".join(top_users[:3]) or label
             comm_rows.append((
-                c.id, c.source_id, c.label if not pseudo or c.is_source else f"Community {c.id + 1}", c.colour,
+                c.id, c.source_id, label if not pseudo or c.is_source else f"Community {c.id + 1}", c.colour,
                 int(c.is_source), len(c.members), int(len(c.members) + absorbed_count[c.members].sum()),
                 *map(float, cloud.centre), cloud.radius, float(sr), blob(cloud.covariance.ravel(), "f4"),
                 cloud.splats.astype("<f4").tobytes(), None if s is None else round(s.mean, 4),
                 None if s is None else s.n,
-                None if pseudo else _json(c.top_users), None if pseudo else _json(c.top_features)))
+                None if pseudo else _json(top_users), None if pseudo else _json(top_features)))
         writer.rows("communities", comm_rows)
         writer.rows("community_sentiment", [(a, b, round(s.mean, 4), s.n, round(s.std, 4))
                                             for (a, b), s in sorted(sent.matrix.items())])
@@ -291,8 +335,8 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
             node = node_of_user.get(user_id)
             if node is None:
                 continue
-            comment_rows.append((comment_pk, hide_id(user_id), node, media_pk, parent, created_at,
-                                 None if opts.no_text else text, score, sent.relevance.get(comment_pk)))
+            comment_rows.append((comment_pk, hide_id(user_id), node, hide_media(media_pk), parent, created_at,
+                                 None if opts.no_text else hide_text(text), score, sent.relevance.get(comment_pk)))
         writer.rows("comments", comment_rows)
 
         thumbs = thumbnails.Index(paths.data / "media") if opts.thumbnails else None
@@ -302,13 +346,15 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
             owner_g = g.index.get(owner_id)
             owner_idx = node_of_user.get(owner_id) if owner_g is None or not absorption.is_absorbed(owner_g) else None
             s = media_sent.get(media_pk)
-            media_rows.append((media_pk, code, owner_idx, hide_name(users.get(owner_id, {}).get("username")), kind,
-                               taken_at, None if opts.no_text else caption, likes, n_comments,
+            public_pk = hide_media(media_pk)
+            media_rows.append((public_pk, None if public_pk != media_pk else code, owner_idx,
+                               hide_name(owner_id, users.get(owner_id, {}).get("username")), kind,
+                               taken_at, None if opts.no_text else hide_text(caption), likes, n_comments,
                                None if s is None else round(s.mean, 4), None if s is None else s.n,
                                thumbs.thumbnail(code, cfg["thumbnail_px"]) if thumbs else None))
             r = media_reach.get(media_pk, reach.MediaReach())
             d_idx, d_t, h_idx, h_t = r.arrays(t0)
-            reach_rows.append((media_pk, d_idx.tobytes(), d_t.tobytes(), h_idx.tobytes(), h_t.tobytes(),
+            reach_rows.append((public_pk, d_idx.tobytes(), d_t.tobytes(), h_idx.tobytes(), h_t.tobytes(),
                                len(d_idx), len(h_idx), r.absorbed_reached))
         writer.rows("media", media_rows)
         writer.rows("media_reach", reach_rows)

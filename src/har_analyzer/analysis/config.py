@@ -98,6 +98,7 @@ owner_audience = true              # report the followers of the post authors as
 # 'har-analyzer export --format viewer': the precomputed bundle for the netview web application.
 [viewer]
 influencer_min = 10000             # follower_count above this = influencer (pink, labelled, never absorbed)
+anonymize_below = 10000            # accounts with fewer followers lose id, username, name and bio (--no-anonymize)
 min_community_size = 5             # communities with fewer visible members are dissolved (unclustered)
 source_community = true            # unclustered whitelist accounts form their own "Source accounts" community
 sentiment_prompt = ""              # prompt_hash of the sentiment ratings to use; "" = most recently used

@@ -27,7 +27,7 @@ Or run the stages one by one:
 | `har-analyzer filter [--rebuild] [--report-unknown [--samples]]` | `data/02_filtered.sqlite` | Incremental. Use `--rebuild` after changing rules. |
 | `har-analyzer restructure [--no-whitelist] [--suggest-whitelist]` | `data/03_dataset.sqlite` | Always a full, deterministic rebuild. Keeps only posts by the accounts in `post_whitelist.txt` (see below). |
 | `har-analyzer export --format csv\|parquet\|graphml [--pseudonymize]` | `data/export/<format>/` | GraphML opens in Gephi, networkx, yEd and similar tools. |
-| `har-analyzer export --format viewer [--community-run ID \| --run-communities] [--reuse-layout FILE] [--pseudonymize] [--no-text] [--no-thumbnails]` | `data/export/viewer/network.netview` | Precomputed 3D network for the netview web app, see [Viewer bundle](#viewer-bundle). |
+| `har-analyzer export --format viewer [--community-run ID \| --run-communities] [--reuse-layout FILE] [--anonymize-below N \| --no-anonymize] [--pseudonymize] [--no-text] [--no-thumbnails]` | `data/export/viewer/network.netview` | Precomputed 3D network for the netview web app, see [Viewer bundle](#viewer-bundle). Accounts with fewer than 10 000 followers are anonymised by default. |
 | `har-analyzer inspect rules\|unknown` | stdout | Shows the filter decisions per rule, or the calls that no rule matched. |
 | `har-analyzer targets [--limit N] [--min-score N] [--skip-private] [--need profile\|follows] [--posts PAGES] [--followers PAGES] [--following PAGES] [--randomized] [--reshuffle]` | `data/targets.json` | Users without a full profile (`profile_fetched = 0`), ranked by how often they appear in the dataset, plus the newest captured `doc_id`/variables per profile query. `--randomized` uses a random order weighted by score instead; `--reshuffle` only reorders the targets already in the file without querying the database. See [PROFILE_ENRICHMENT_PLAN.md](PROFILE_ENRICHMENT_PLAN.md). |
 | `har-analyzer analyze comments\|communities\|activation\|report …` | `data/04_analysis.sqlite` | Analyses on the dataset, see [Analysis](#analysis-data04_analysissqlite). |
@@ -350,6 +350,15 @@ HAR files contain session cookies, and the dataset contains personal data of thi
 `source/` and `data/` are git-ignored, and test fixtures are synthetic. With `--pseudonymize`, the
 export replaces user ids and usernames with salted hashes and drops names, bios and the views.
 Comment texts and media ids are kept, so a pseudonymized export is not fully anonymous.
+
+The viewer export anonymises small accounts by default: accounts with fewer than `anonymize_below`
+followers (`analysis.toml`, 10 000; `--anonymize-below N`) or without a known follower count get a
+hashed user id and a `u_<hash>` username, and lose their full name and bio. @mentions of these
+accounts, and of accounts that are not in the dataset, are replaced in comment texts, captions and
+community labels. Their posts lose the shortcode and get a hashed media id. The salt is stored in
+`data/viewer_anonymize.salt`, so the hashes are stable across exports; keep it private. Names written
+without `@`, and the thumbnails, are left as they are (`--no-thumbnails` drops them). `--no-anonymize`
+turns the step off, and `--pseudonymize` hashes every account instead.
 `data/04_analysis.sqlite` and labelling samples contain user ids and comment texts as well.
 Comment rating runs locally; no text leaves the machine.
 

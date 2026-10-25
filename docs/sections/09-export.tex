@@ -20,6 +20,16 @@ export, so the graph structure is kept, but it cannot be linked across exports. 
 ids remain. A pseudonymised export is therefore \emph{not} anonymous: comment texts can be searched for.
 The analysis store and labelling samples contain ids and texts as well.
 
+\paragraph{Anonymisation of small accounts.} The viewer bundle is meant to be published, so by default
+it hides every account $u$ with $\mathit{followers}(u) < \theta$ ($\theta = 10\,000$) or an unknown
+follower count. Such an account's id becomes $\Hash(\varsigma\,\Vert\,u)$ and its username
+\texttt{u\_} followed by a prefix of that hash. Its full name and biography are dropped. @mentions of
+hidden accounts, and of accounts outside the dataset, are rewritten the same way in comment texts,
+captions and community labels. Posts with a hidden author lose their shortcode, and their media id is
+hashed, because both lead back to the author. Unlike pseudonymisation, $\varsigma$ is kept in the data
+directory, so hashes stay the same across exports and a layout can be reused. Larger accounts, which
+are public figures for the purpose of this study, keep their identity.
+
 \paragraph{Analysis store.} $D_4$ is never rebuilt. Every analysis run is recorded with its kind, its
 full parameter set and a summary. Results are keyed by run, so runs with different thresholds, prompts
 or seed sets can coexist and be compared. $D_3$ is attached read-only, so results can be joined with
