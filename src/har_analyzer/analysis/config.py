@@ -138,6 +138,10 @@ min_features = 2                   # users with fewer (non-hub) features are lef
 # and influencers above [viewer] influencer_min are never absorbed).
 absorb_leaves = true
 max_df = 0.05                      # drop features shared by more than 5 % of the users (hubs)
+# A comment counts 1 + comment_sentiment * sentiment / 5 (sentiment -5 … +5, unrated: 1). With 2 a hostile
+# comment (-5) counts -1: it pushes the commenter away from the users who engage positively with the same
+# post or owner. 0 counts every comment as 1, like a like.
+comment_sentiment = 2.0
 method = "louvain"                 # components | louvain
 min_size = 3                       # smaller groups are reported as unclustered
 seed = 42                          # Louvain is randomised; fixed for reproducible runs

@@ -198,3 +198,36 @@ def test_unusable_answer_is_an_error_and_retried(two_groups):
     retry = FakeClient("Climbers")
     assert community_names.run(two_groups, client=retry)["named"] == 1
     assert "Hikers" in retry.prompts[0]
+
+
+@pytest.fixture
+def commented(tmp_path):
+    """A, B, C and D follow X1-X2; A, B, C praise O's posts P1 and P2, D insults them."""
+    follows = [(u, x, FG) for u in "ABCD" for x in ("X1", "X2")]
+    comments = [(f"{u}{p}", p, u, None, "text") for u in "ABCD" for p in ("P1", "P2")]
+    paths = small_dataset(Paths(root=tmp_path), users=[(u, u.lower(), None) for u in ("A", "B", "C", "D", "O")],
+                          media=[("P1", "p1", "O", ""), ("P2", "p2", "O", "")], follows=follows, comments=comments)
+    with store.opened(paths) as conn:
+        conn.execute("INSERT INTO prompts VALUES ('h', 'sentiment', 't', '{}', 'x', 'x')")
+        conn.executemany("INSERT INTO comment_ratings VALUES (?, 'sentiment', 'h', ?, 'ok', '', 0, 1)",
+                         [(c[0], -5.0 if c[2] == "D" else 4.0) for c in comments])
+        conn.commit()
+    return paths
+
+
+def test_hostile_comments_push_apart(commented):
+    def cosine(k):
+        with store.opened(commented) as conn:
+            users = communities.load_features(conn, WEIGHTS, k)
+        vectors, _, _ = communities.vectorize(users, 1.0, 1)
+        return {(a, b): s for a, b, s in communities.similar_pairs(vectors, -1.0)}
+
+    plain, weighted = cosine(0.0), cosine(2.0)
+    assert plain[("A", "D")] == pytest.approx(plain[("A", "B")])     # comments count alike
+    assert weighted[("A", "B")] == pytest.approx(1.0)
+    assert weighted[("A", "D")] < 0.5 * plain[("A", "D")]             # the insults pull D away
+
+
+def test_hostile_leaf_is_not_absorbed():
+    users = {"L1": {"w:H": 1.5}, "L2": {"w:H": -1.0}, "L3": {"o:H": 1.0}}
+    assert communities.hostile_leaves(users, {"L1": "H", "L2": "H", "L3": "H"}) == {"L2"}
