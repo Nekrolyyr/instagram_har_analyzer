@@ -10,6 +10,10 @@ TF-IDF and the block weights, and every vector is L2-normalised. The cosine of t
 dot product, computed over an inverted index so that only users sharing a feature are compared.
 Pairs at or above the threshold form the similarity graph; its connected components or Louvain
 communities are the result.
+
+Leaves of the user graph (users linked to one other account only) mostly have too few features to be
+clustered. With ``absorb_leaves`` an unclustered leaf joins the community of its only neighbour – the
+same leaves the viewer export absorbs (``viewer_export.absorb``), so the analysis and the viewer agree.
 """
 
 import json
@@ -19,6 +23,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Paths
+from ..viewer_export import absorb
 from . import config as analysis_config
 from . import store
 
@@ -175,10 +180,23 @@ def _mean_sentiment(conn, members: set[str]) -> float | None:
     return round(total / n, 3) if n else None
 
 
-def summarize(conn, groups, edges, vectors, min_size: int) -> tuple[dict[str, int], list[dict]]:
-    """Membership (user -> community id) and one summary per community, largest first."""
+def absorbed_leaves(membership: dict[str, int], hosts: dict[str, str]) -> dict[str, str]:
+    """leaf -> host for the unclustered leaves whose host is in a community (one pass: no chains)."""
+    return {leaf: host for leaf, host in hosts.items() if leaf not in membership and host in membership}
+
+
+def summarize(conn, groups, edges, vectors, min_size: int, hosts: dict[str, str] | None = None
+              ) -> tuple[dict[str, int], dict[str, str], list[dict]]:
+    """Membership (user -> community id, absorbed leaves included), the absorbed leaves (leaf -> host) and one
+    summary per community, largest first. ``size`` counts the similarity members; the mean sentiment is over
+    all members."""
     groups = sorted((g for g in groups if len(g) >= min_size), key=lambda g: (-len(g), min(g)))
     membership = {u: cid for cid, g in enumerate(groups, 1) for u in g}
+    absorbed = absorbed_leaves(membership, hosts or {})
+    leaves = defaultdict(set)
+    for leaf, host in absorbed.items():
+        leaves[membership[host]].add(leaf)
+    membership.update({leaf: membership[host] for leaf, host in absorbed.items()})
     inside = defaultdict(list)
     degree = Counter()
     for a, b, s in edges:
@@ -200,11 +218,12 @@ def summarize(conn, groups, edges, vectors, min_size: int) -> tuple[dict[str, in
             "community_id": cid, "size": len(members),
             "density": round(len(sims) / pairs, 4) if pairs else None,
             "mean_similarity": round(sum(sims) / len(sims), 4) if sims else None,
-            "mean_sentiment": _mean_sentiment(conn, members),
+            "mean_sentiment": _mean_sentiment(conn, members | leaves[cid]),
+            "n_absorbed": len(leaves[cid]),
             "top_features": label_features(conn, top),
             "top_users": [names.get(u) or u for u in top_users],
         })
-    return membership, summaries
+    return membership, absorbed, summaries
 
 
 def write_graphml(conn, vectors, edges, membership, out: Path) -> Path:
@@ -234,12 +253,14 @@ def sweep(edges, vectors, thresholds, method, seed, min_size) -> list[dict]:
 
 
 def run(paths: Paths, thresholds: list[float] | None = None, method: str | None = None,
-        min_features: int | None = None, max_df: float | None = None, graphml: Path | None = None) -> dict:
+        min_features: int | None = None, max_df: float | None = None, graphml: Path | None = None,
+        absorb_leaves: bool | None = None) -> dict:
     cfg = analysis_config.load(paths.root)["communities"]
     thresholds = thresholds or [cfg["threshold"]]
     method = method or cfg["method"]
     min_features = cfg["min_features"] if min_features is None else min_features
     max_df = cfg["max_df"] if max_df is None else max_df
+    absorb_leaves = cfg["absorb_leaves"] if absorb_leaves is None else absorb_leaves
     with store.opened(paths) as conn:
         users = load_features(conn, cfg["weights"])
         vectors, df, hubs = vectorize(users, max_df, min_features)
@@ -260,38 +281,47 @@ def run(paths: Paths, thresholds: list[float] | None = None, method: str | None 
             return {"sweep": rows}
 
         threshold = thresholds[0]
+        influencer_min = analysis_config.load(paths.root)["viewer"]["influencer_min"]
         params = {"threshold": threshold, "method": method, "min_features": min_features, "max_df": max_df,
-                  "weights": cfg["weights"], "min_size": cfg["min_size"], "seed": cfg["seed"]}
+                  "weights": cfg["weights"], "min_size": cfg["min_size"], "seed": cfg["seed"],
+                  "absorb_leaves": absorb_leaves, "influencer_min": influencer_min}
         run_id = store.start_run(conn, "communities", params)
         groups, modularity = cluster(edges, method, cfg["seed"])
-        membership, summaries = summarize(conn, groups, edges, vectors, cfg["min_size"])
+        hosts = absorb.leaf_hosts(conn, paths.whitelist, influencer_min) if absorb_leaves else {}
+        membership, absorbed, summaries = summarize(conn, groups, edges, vectors, cfg["min_size"], hosts)
 
         degree, sim_sum = Counter(), Counter()
         for a, b, s in edges:
             for u in (a, b):
                 degree[u] += 1
                 sim_sum[u] += s
-        conn.executemany("INSERT INTO community_membership VALUES (?, ?, ?, ?, ?, ?)", [
+        # eligible users, then the absorbed leaves that had too few features to be eligible
+        rows = list(vectors) + [u for u in absorbed if u not in vectors]
+        conn.executemany("INSERT INTO community_membership (run_id, user_id, community_id, degree, mean_similarity, "
+                         "n_features, absorbed_via) VALUES (?, ?, ?, ?, ?, ?, ?)", [
             (run_id, u, membership.get(u), degree[u], round(sim_sum[u] / degree[u], 4) if degree[u] else None,
-             len(vec)) for u, vec in vectors.items()])
-        conn.executemany("INSERT INTO community_summary VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+             len(vectors[u]) if u in vectors else len(users.get(u, ())), absorbed.get(u)) for u in rows])
+        conn.executemany("INSERT INTO community_summary (run_id, community_id, size, density, mean_similarity, "
+                         "mean_sentiment, top_features, top_users, n_absorbed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
             (run_id, s["community_id"], s["size"], s["density"], s["mean_similarity"], s["mean_sentiment"],
-             json.dumps(s["top_features"], ensure_ascii=False), json.dumps(s["top_users"], ensure_ascii=False))
-            for s in summaries])
+             json.dumps(s["top_features"], ensure_ascii=False), json.dumps(s["top_users"], ensure_ascii=False),
+             s["n_absorbed"]) for s in summaries])
         conn.executemany("INSERT INTO similarity_edges VALUES (?, ?, ?, ?)",
                          [(run_id, a, b, round(s, 6)) for a, b, s in edges])
-        clustered = len(membership)
+        clustered = len(membership) - len(absorbed)
         summary = {"eligible": len(vectors), "insufficient_data": len(users) - len(vectors), "edges": len(edges),
-                   "communities": len(summaries), "clustered": clustered,
+                   "communities": len(summaries), "clustered": clustered, "absorbed": len(absorbed),
                    "modularity": None if modularity is None else round(modularity, 4)}
         store.finish_run(conn, run_id, summary)
 
         print(f"Communities run #{run_id} - {method}, threshold {threshold}: {len(summaries)} communities, "
               f"{clustered:,} of {len(vectors):,} eligible users clustered "
-              f"({len(users) - len(vectors):,} users with fewer than {min_features} features left out)")
+              f"({len(users) - len(vectors):,} users with fewer than {min_features} features left out)"
+              + (f"; {len(absorbed):,} leaves added to the community of their only neighbour" if absorb_leaves else ""))
         for s in summaries[:15]:
             sent = "" if s["mean_sentiment"] is None else f", sentiment {s['mean_sentiment']:+.2f}"
-            print(f"  #{s['community_id']:<3} {s['size']:>5} users, density {s['density']}{sent}")
+            leaves = f" + {s['n_absorbed']} leaves" if s["n_absorbed"] else ""
+            print(f"  #{s['community_id']:<3} {s['size']:>5} users{leaves}, density {s['density']}{sent}")
             print(f"       {', '.join(s['top_users'])}")
             print(f"       {'; '.join(s['top_features'][:5])}")
         if graphml:

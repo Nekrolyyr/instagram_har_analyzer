@@ -57,7 +57,8 @@ def _communities(args, paths: Paths) -> None:
     from . import communities
 
     result = communities.run(paths, thresholds=args.threshold, method=args.method, min_features=args.min_features,
-                             max_df=args.max_df, graphml=args.graphml)
+                             max_df=args.max_df, graphml=args.graphml,
+                             absorb_leaves=False if args.no_absorb else None)
     if args.name and "run_id" in result:
         from . import community_names
 
@@ -126,7 +127,9 @@ def add_parser(sub) -> None:
     a.add_argument("--threshold", type=_thresholds, metavar="T[,T…]",
                    help="cosine threshold (default from analysis.toml: 0.5); a list prints a sweep table instead")
     a.add_argument("--method", choices=["louvain", "components"], help="clustering of the similarity graph")
-    a.add_argument("--min-features", type=int, help="users with fewer features are left out (default: 3)")
+    a.add_argument("--min-features", type=int, help="users with fewer features are left out (default: 2)")
+    a.add_argument("--no-absorb", action="store_true",
+                   help="do not add unclustered leaves (one linked account) to the community of that account")
     a.add_argument("--max-df", type=float, help="drop features shared by more than this share of users (0.05)")
     a.add_argument("--graphml", type=Path, help="write the similarity graph with a community attribute")
     a.add_argument("--name", action="store_true",

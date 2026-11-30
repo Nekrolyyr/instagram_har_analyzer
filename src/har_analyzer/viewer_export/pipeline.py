@@ -14,7 +14,6 @@ import numpy as np
 from ..analysis import config as analysis_config
 from ..analysis import store
 from ..config import Paths
-from ..restructure import whitelist
 from ..restructure.export import Pseudonymizer
 from . import (SCHEMA_VERSION, absorb, anonymize, clouds, communities, graph, media_files, overlap, reach, sentiment,
                thumbnails, timing)
@@ -71,16 +70,6 @@ def _known_names(conn) -> dict[str, str]:
     return names
 
 
-def _whitelist_ids(conn, paths: Paths) -> set[str]:
-    names = whitelist.load(paths.whitelist) or []
-    ids = set()
-    for name in names:
-        ids |= {r[0] for r in conn.execute(
-            "SELECT user_id FROM ds.users WHERE lower(username) = ? "
-            "UNION SELECT user_id FROM ds.username_history WHERE lower(username) = ?", (name, name))}
-    return ids
-
-
 def _keep_colours(comms: list, visible_users: list[str], previous: dict) -> None:
     """Give a community the colour of the earlier community it overlaps most (Jaccard >= 0.3)."""
     taken = set()
@@ -114,7 +103,7 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
             raise SystemExit("no communities run in data/04_analysis.sqlite – run 'har-analyzer analyze communities' "
                              "first, or pass --run-communities")
         users = {r["user_id"]: dict(r) for r in conn.execute(f"SELECT {', '.join(USER_COLUMNS)} FROM ds.users")}
-        whitelist_ids = _whitelist_ids(conn, paths)
+        whitelist_ids = absorb.whitelist_ids(conn, paths.whitelist)
         influencer_ids = {u for u, r in users.items() if (r["follower_count"] or 0) > cfg["influencer_min"]}
         anon = None
         if opts.anonymize and not pseudo:

@@ -67,6 +67,15 @@ where $A_{ij}$ is the edge weight, $k_i$ the weighted degree and $m$ the total e
 splits up long chains that the component method would merge into one group. It is randomised, and a
 fixed seed makes runs reproducible. Groups below a minimum size count as unclustered.
 
+\paragraph{Leaves.} A user needs at least two non-hub features to be compared at all. Users linked to a
+single other account (leaves of the user graph of \cref{sec:export}) often have fewer, or share only
+that one account with others. Such a leaf, if it is unclustered, joins the community of its only
+neighbour. The leaves are the ones the viewer export absorbs: one pass over the original leaves (no
+chains), whitelist accounts and influencers excluded, and of an isolated pair only the account with
+fewer followers. Absorbed members are recorded with the neighbour they came through; they count towards
+the mean sentiment of the community, but not towards its size or density, which describe the
+similarity graph.
+
 \paragraph{Description of a community $S$.} Each community is reported with its size, its
 \emph{density} $\card{E_\tau(S)}/\binom{\card S}{2}$, the mean similarity of its internal edges, the
 mean comment sentiment of its members (from \cref{sec:comments}), the features with the largest summed

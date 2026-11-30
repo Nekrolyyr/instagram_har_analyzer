@@ -154,9 +154,9 @@ def _dataset(tmp_path) -> Paths:
     conn.close()
     with store.opened(paths) as conn:
         run_id = store.start_run(conn, "communities", {})
-        conn.executemany("INSERT INTO community_membership VALUES (?, ?, ?, 1, 1.0, 3)",
+        conn.executemany("INSERT INTO community_membership VALUES (?, ?, ?, 1, 1.0, 3, NULL)",
                          [(run_id, u, cid) for u, cid in (("A", 1), ("B", 1), ("C", 2), ("D", 2))])
-        conn.executemany("INSERT INTO community_summary VALUES (?, ?, 2, 1.0, 1.0, NULL, '[]', ?)",
+        conn.executemany("INSERT INTO community_summary VALUES (?, ?, 2, 1.0, 1.0, NULL, '[]', ?, 0)",
                          [(run_id, 1, '["a", "b"]'), (run_id, 2, '["c", "d"]')])
         conn.execute("INSERT INTO prompts VALUES ('h1', 'sentiment', 't', '{}', '2026-01-01', '2026-01-01')")
         conn.executemany("INSERT INTO comment_ratings VALUES (?, 'sentiment', 'h1', ?, 'ok', '', 1, ?)",

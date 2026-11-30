@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from conftest import small_dataset
@@ -69,6 +70,62 @@ def test_run_stores_communities_and_labels(two_groups, tmp_path):
     assert (tmp_path / "c.graphml").exists()
 
 
+def test_unclustered_leaf_joins_the_community_of_its_only_neighbour(two_groups):
+    result = communities.run(two_groups)                         # G follows only X1: one feature, a leaf
+    assert result["absorbed"] == 1
+    with store.opened(two_groups) as conn:
+        rows = {r["user_id"]: r for r in conn.execute("SELECT * FROM community_membership WHERE run_id = ?",
+                                                      (result["run_id"],))}
+        n_absorbed = dict(conn.execute("SELECT community_id, n_absorbed FROM community_summary WHERE run_id = ?",
+                                       (result["run_id"],)).fetchall())
+    assert rows["G"]["community_id"] == rows["X1"]["community_id"] is not None
+    assert rows["G"]["absorbed_via"] == "X1" and rows["G"]["degree"] == 0 and rows["G"]["n_features"] == 1
+    assert rows["A"]["absorbed_via"] is None
+    assert n_absorbed[rows["X1"]["community_id"]] == 1 and sum(n_absorbed.values()) == 1
+
+
+def test_no_absorb_and_protected_leaves_stay_unclustered(two_groups):
+    off = communities.run(two_groups, absorb_leaves=False)
+    two_groups.whitelist.write_text("g\n", encoding="utf-8")       # whitelist accounts are never absorbed
+    protected = communities.run(two_groups)
+    assert off["absorbed"] == protected["absorbed"] == 0
+    with store.opened(two_groups) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM community_membership WHERE user_id = 'G'").fetchone()[0] == 0
+
+
+def test_users_with_two_features_are_clustered(tmp_path):
+    users, follows = follows_graph(extra=[("H", "X1", FG), ("H", "X2", FG)])
+    (tmp_path / "analysis.toml").write_text("[communities]\nmax_df = 1.0\n", encoding="utf-8")
+    paths = small_dataset(Paths(root=tmp_path), users=[(u, u.lower(), None) for u in users], follows=follows)
+    result = communities.run(paths)
+    with store.opened(paths) as conn:
+        member = dict(conn.execute("SELECT user_id, community_id FROM community_membership WHERE run_id = ?",
+                                   (result["run_id"],)).fetchall())
+    assert member["H"] == member["A"] is not None                # cosine 2 / sqrt(2 * 3) = 0.82
+    three = communities.run(paths, min_features=3)
+    with store.opened(paths) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM community_membership WHERE run_id = ? AND user_id = 'H'",
+                            (three["run_id"],)).fetchone()[0] == 0
+
+
+def test_older_analysis_database_gets_the_new_columns(two_groups):
+    import sqlite3
+
+    two_groups.analysis_db.parent.mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(two_groups.analysis_db)
+    old.execute("CREATE TABLE community_membership (run_id INTEGER NOT NULL, user_id TEXT NOT NULL, community_id "
+                "INTEGER, degree INTEGER, mean_similarity REAL, n_features INTEGER, PRIMARY KEY (run_id, user_id))")
+    old.execute("INSERT INTO community_membership VALUES (99, 'A', 1, 2, 0.9, 3)")
+    old.commit()
+    old.close()
+    result = communities.run(two_groups)
+    with store.opened(two_groups) as conn:
+        assert conn.execute("SELECT absorbed_via FROM community_membership WHERE run_id = 99 AND user_id = 'A'"
+                            ).fetchone()[0] is None
+        assert conn.execute("SELECT COUNT(*) FROM community_membership WHERE run_id = ? AND absorbed_via = 'X1'",
+                            (result["run_id"],)).fetchone()[0] == 1
+
+
 def test_threshold_sweep_does_not_store(two_groups, capsys):
     result = communities.run(two_groups, thresholds=[0.5, 0.9])
     assert [r["threshold"] for r in result["sweep"]] == [0.5, 0.9]
@@ -124,6 +181,15 @@ def test_names_are_stored_distinct_and_skipped_on_the_next_run(two_groups):
     assert names[2] == "roman photographers (2)"                     # repeated name made distinct
     again = FakeClient()
     assert community_names.run(two_groups, client=again)["skipped"] == 4 and not again.prompts
+
+
+def test_only_the_last_names_are_listed():
+    from har_analyzer.analysis import config
+
+    cfg = config.load(Path("does-not-exist"))
+    cfg["communities"]["naming"]["max_taken"] = 2
+    prompt = community_names.render(cfg, [], [], ["First", "Second", "Third"])
+    assert "Second; Third" in prompt and "First" not in prompt
 
 
 def test_unusable_answer_is_an_error_and_retried(two_groups):

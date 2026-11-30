@@ -38,11 +38,12 @@ def _clip(text: str | None, limit: int) -> str:
 
 def member_lines(conn, run_id: int, community_id: int, n: int, max_bio: int) -> list[str]:
     """``username | name | category | biography`` of the ``n`` members with the most similarity edges
-    (members with a biography first: most of the best connected accounts have none)."""
+    (absorbed leaves last, members with a biography first: most of the best connected accounts have none)."""
     rows = conn.execute("""SELECT u.username, u.full_name, u.category, u.biography
                              FROM community_membership m JOIN ds.users u ON u.user_id = m.user_id
                             WHERE m.run_id = ? AND m.community_id = ?
-                            ORDER BY COALESCE(TRIM(u.biography), '') = '', m.degree DESC, m.user_id LIMIT ?""",
+                            ORDER BY m.absorbed_via IS NOT NULL, COALESCE(TRIM(u.biography), '') = '',
+                                     m.degree DESC, m.user_id LIMIT ?""",
                          (run_id, community_id, n)).fetchall()
     return [" | ".join([f"@{r[0]}" if r[0] else "?", _clip(r[1], 60) or "-", _clip(r[2], 40) or "-",
                         _clip(r[3], max_bio) or "-"]) for r in rows]
@@ -66,7 +67,7 @@ def render(cfg: dict, members: list[str], features: list[str], taken: list[str])
     prompt = naming["template"].format(
         subject=cfg["comments"]["subject"], members="\n".join(members) or "-",
         features="; ".join(features) or "-",
-        taken=naming["taken"].format(names="; ".join(taken)) if taken else "")
+        taken=naming["taken"].format(names="; ".join(taken[-naming["max_taken"]:])) if taken else "")
     return cfg["llm"].get("prompt_format", "{prompt}").replace("{prompt}", prompt)
 
 

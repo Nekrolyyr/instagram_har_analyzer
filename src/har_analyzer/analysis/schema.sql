@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS community_membership (
     degree          INTEGER,             -- similarity edges at or above the threshold
     mean_similarity REAL,
     n_features      INTEGER,
+    absorbed_via    TEXT,                -- user_id of the only neighbour whose community a leaf took (NULL: own)
     PRIMARY KEY (run_id, user_id)
 );
 
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS community_summary (
     mean_sentiment REAL,                 -- mean comment sentiment of the members (if rated)
     top_features  TEXT,                  -- JSON: shared features, resolved to names
     top_users     TEXT,                  -- JSON: usernames with the most similarity edges
+    n_absorbed    INTEGER,               -- leaves added through their only neighbour (not in size)
     PRIMARY KEY (run_id, community_id)
 );
 

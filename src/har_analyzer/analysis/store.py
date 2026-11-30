@@ -23,8 +23,25 @@ def connect(paths: Paths) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(resources.files("har_analyzer.analysis").joinpath("schema.sql").read_text(encoding="utf-8"))
+    _add_columns(conn)
     conn.execute("ATTACH DATABASE ? AS ds", (paths.dataset_db.resolve().as_uri() + "?mode=ro",))
     return conn
+
+
+# Columns added after a table was first created: CREATE TABLE IF NOT EXISTS leaves older databases without them.
+ADDED_COLUMNS = {
+    "community_membership": {"absorbed_via": "TEXT"},
+    "community_summary": {"n_absorbed": "INTEGER"},
+}
+
+
+def _add_columns(conn: sqlite3.Connection) -> None:
+    for table, columns in ADDED_COLUMNS.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    conn.commit()
 
 
 def build_info(conn: sqlite3.Connection) -> dict[str, str]:

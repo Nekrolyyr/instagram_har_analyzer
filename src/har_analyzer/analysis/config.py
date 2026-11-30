@@ -132,7 +132,11 @@ labels = { agree = 5, disagree = -5 }
 
 [communities]
 threshold = 0.5
-min_features = 3
+min_features = 2                   # users with fewer (non-hub) features are left out
+# Leaves of the user graph (one linked account) that are not clustered themselves join the community of
+# that account – the same leaves, found the same way, as the viewer export absorbs (whitelist accounts
+# and influencers above [viewer] influencer_min are never absorbed).
+absorb_leaves = true
 max_df = 0.05                      # drop features shared by more than 5 % of the users (hubs)
 method = "louvain"                 # components | louvain
 min_size = 3                       # smaller groups are reported as unclustered
@@ -154,7 +158,10 @@ Members of one community (username | name | category | biography):
 What its members have in common: {features}
 {taken}What sets this community apart from the others? Look at the countries, cities, languages, professions and kinds of accounts (activists, media, NGOs, politicians, artists, religious accounts, ordinary users who like the posts of one flotilla account, …).
 Write one short line about it, then a last line "Name: " followed by a name of 2 to 4 words in English. When most members share a country, region or language, start the name with it (e.g. "Italian Labour Activists"). The name must differ from the names already given. Do not use usernames, and do not use "Global Sumud", "Flotilla" or "Palestine" in the name unless nothing else sets the community apart."""
-# {taken}: the names given to the larger communities of the run so far (empty for the first one)
+# {taken}: the names given to the larger communities of the run so far (empty for the first one), at most
+# the last max_taken of them: with hundreds of communities the full list would not fit the context. A name
+# that repeats one of the earlier names anyway gets the community id appended.
+max_taken = 50
 taken = """Names already given to other communities: {names}
 """
 

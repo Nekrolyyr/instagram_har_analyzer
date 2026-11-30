@@ -7,6 +7,8 @@ any link. Of an isolated pair the user with more followers stays (ties: the lowe
 
 from dataclasses import dataclass
 
+from ..restructure import whitelist
+from . import graph as user_graph
 from .graph import UserGraph
 
 
@@ -19,6 +21,32 @@ class Absorption:
 
     def is_absorbed(self, g: int) -> bool:
         return g in self.host
+
+
+def whitelist_ids(conn, whitelist_path) -> set[str]:
+    """User ids of the whitelist accounts (also under earlier usernames)."""
+    ids = set()
+    for name in whitelist.load(whitelist_path) or []:
+        ids |= {r[0] for r in conn.execute(
+            "SELECT user_id FROM ds.users WHERE lower(username) = ? "
+            "UNION SELECT user_id FROM ds.username_history WHERE lower(username) = ?", (name, name))}
+    return ids
+
+
+def protected_ids(conn, whitelist_path, influencer_min: int) -> set[str]:
+    """Never absorbed: whitelist accounts and influencers (more than ``influencer_min`` followers)."""
+    influencers = {r[0] for r in conn.execute("SELECT user_id FROM ds.users WHERE follower_count > ?",
+                                              (influencer_min,))}
+    return whitelist_ids(conn, whitelist_path) | influencers
+
+
+def leaf_hosts(conn, whitelist_path, influencer_min: int) -> dict[str, str]:
+    """leaf user_id -> host user_id, exactly as the viewer export absorbs them (used by ``analyze communities``)."""
+    g = user_graph.build(conn)
+    protected = {g.index[u] for u in protected_ids(conn, whitelist_path, influencer_min) if u in g.index}
+    followers = {g.index[u]: n or 0 for u, n in conn.execute("SELECT user_id, follower_count FROM ds.users")
+                 if u in g.index}
+    return {g.ids[leaf]: g.ids[host] for leaf, host in absorb(g, protected, followers).host.items()}
 
 
 def absorb(graph: UserGraph, protected: set[int], followers: dict[int, int],
