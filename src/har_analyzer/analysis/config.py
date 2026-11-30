@@ -138,6 +138,26 @@ method = "louvain"                 # components | louvain
 min_size = 3                       # smaller groups are reported as unclustered
 seed = 42                          # Louvain is randomised; fixed for reproducible runs
 
+# 'analyze name-communities' (or 'analyze communities --name'): the LLM names every community after
+# the profiles of its best connected members. The viewer shows these names (and falls back to words
+# from the members' biographies). Placeholders: {subject} {members} {features} {taken}
+# The model writes one line of reasoning first and the name on a last line "Name: …": asked for the
+# name alone, Qwen2.5-7B called nearly every community "Global Sumud Flotilla Advocates/Supporters".
+[communities.naming]
+members = 15                       # members with the most similarity edges (those with a biography first)
+max_bio_chars = 150                # biography length per member (the prompt must fit the context)
+max_name_chars = 40                # longer names are cut at a word boundary
+n_predict = 90
+template = """Instagram accounts in the network around {subject} were grouped into communities by whom they follow, who follows them and which posts they engage with. Every community is part of this network, so its support for Palestine or the flotilla does not tell it apart from the others.
+Members of one community (username | name | category | biography):
+{members}
+What its members have in common: {features}
+{taken}What sets this community apart from the others? Look at the countries, cities, languages, professions and kinds of accounts (activists, media, NGOs, politicians, artists, religious accounts, ordinary users who like the posts of one flotilla account, …).
+Write one short line about it, then a last line "Name: " followed by a name of 2 to 4 words in English. When most members share a country, region or language, start the name with it (e.g. "Italian Labour Activists"). The name must differ from the names already given. Do not use usernames, and do not use "Global Sumud", "Flotilla" or "Palestine" in the name unless nothing else sets the community apart."""
+# {taken}: the names given to the larger communities of the run so far (empty for the first one)
+taken = """Names already given to other communities: {names}
+"""
+
 [communities.weights]              # how much each feature block counts
 follows_out = 1.0                  # accounts the user follows
 follows_in = 1.0                   # accounts that follow the user

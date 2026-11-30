@@ -267,6 +267,7 @@ Settings and prompts live in `analysis.toml` in the project root (all keys optio
 | `analyze comments [--media CODE… \| --owner USERNAME…] [--limit N] [--dry-run] [--redo] [--retry-errors]` | Rates every comment with a local LLM: sentiment towards the GSF and its participants (rules for emoji-only and tag-only comments, then five questions and the comment's target), relevance to the post and, for replies, relevance to the parent comment (-5 … +5). Resumable; editing a prompt re-rates only what the old prompt rated. |
 | `analyze comments --export-sample FILE.csv [--sample 150]` | Writes a blind sample stratified by script and post for hand labelling. |
 | `analyze communities [--threshold T \| T1,T2,…] [--method louvain\|components] [--min-features N] [--graphml FILE]` | Groups users with similar local networks (cosine similarity of follow / engagement / mention vectors). A threshold list prints a sweep table. |
+| `analyze communities … --name` · `analyze name-communities [--run ID] [--redo] [--dry-run]` | The local LLM names each community (default: of the latest run) after the profiles of its best connected members (those with a biography first) and its shared features, e.g. "Polish Palestine Solidarity" or "Swiss Humanitarian Advocates". Largest first; every prompt lists the names given so far, so names do not repeat. The prompt is `[communities.naming]` in `analysis.toml`. Stored in `community_names`; the viewer export writes them to the bundle (`communities.name`). |
 | `analyze activation (--media CODE… \| --owner USERNAME… \| --all) [--per-post] [--out FILE.json] [--graphml FILE]` | Owner audience, primary exposure (interacted), secondary exposure (followers of primary users), crosslinks, each with its follow-list coverage. |
 | `analyze report [--history activation --owner …] [--agreement FILE.csv]` | Recent runs and rating summary; activation history across runs; LLM agreement with hand labels. |
 | `analyze export-graph [--media CODE… \| --owner USERNAME…] [--aggregate] [--include-unrated] [--pseudonymize] [--out FILE]` | GraphML in `data/export/comment_graph/`. Post nodes (authors, caption, time, counts, mean sentiment) in the centre, one `comment` edge per comment from its author's user node, `weight` = sentiment (-5 … 5) plus relevance and the text, and unweighted `follows` edges between the commenters. `--aggregate` merges a user's comments on a post into one edge (mean sentiment, count). Gephi: layouts need positive weights, so use a filter or the `sentiment` attribute for colouring. |
@@ -373,10 +374,10 @@ The viewer export anonymises small accounts by default: accounts with fewer than
 followers (`analysis.toml`, 10 000; `--anonymize-below N`) or without a known follower count get a
 hashed user id and a `u_<hash>` username, and lose their full name and bio. @mentions of these
 accounts, and of accounts that are not in the dataset, are replaced in comment texts, captions and
-community labels. Their posts lose the shortcode and get a hashed media id. The salt is stored in
+community labels and community names. Their posts lose the shortcode and get a hashed media id. The salt is stored in
 `data/viewer_anonymize.salt`, so the hashes are stable across exports; keep it private. Names written
 without `@`, and the thumbnails, are left as they are (`--no-thumbnails` drops them). `--no-anonymize`
-turns the step off, and `--pseudonymize` hashes every account instead.
+turns the step off, and `--pseudonymize` hashes every account instead (and leaves the LLM's community names out). The LLM's community names are written from the bios of anonymised accounts too; they describe a whole community, but read them before publishing a bundle.
 `data/04_analysis.sqlite` and labelling samples contain user ids and comment texts as well.
 Comment rating runs locally; no text leaves the machine.
 

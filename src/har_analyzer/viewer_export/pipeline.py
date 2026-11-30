@@ -306,10 +306,11 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
         comm_rows = []
         for c, cloud, centre, sr in zip(comms, community_clouds, centres, sphere_r):
             s = sent.community.get(c.id)
-            label, top_users, top_features = c.label, c.top_users, c.top_features
+            label, top_users, top_features, name = c.label, c.top_users, c.top_features, c.name
             if anon:
                 top_users = [anon.handle(name) for name in top_users]
                 top_features = [hide_feature(f) for f in top_features]
+                name = anon.text(name)
                 if not c.is_source:
                     label = ", ".join(top_users[:3]) or label
             comm_rows.append((
@@ -318,7 +319,8 @@ def run(paths: Paths, opts: ViewerOptions) -> Path:
                 *map(float, cloud.centre), cloud.radius, float(sr), blob(cloud.covariance.ravel(), "f4"),
                 cloud.splats.astype("<f4").tobytes(), None if s is None else round(s.mean, 4),
                 None if s is None else s.n,
-                None if pseudo else _json(top_users), None if pseudo else _json(top_features)))
+                None if pseudo else _json(top_users), None if pseudo else _json(top_features),
+                None if pseudo else name))
         writer.rows("communities", comm_rows)
         writer.rows("community_sentiment", [(a, b, round(s.mean, 4), s.n, round(s.std, 4))
                                             for (a, b), s in sorted(sent.matrix.items())])

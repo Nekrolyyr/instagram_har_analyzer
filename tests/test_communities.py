@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import small_dataset
 
-from har_analyzer.analysis import communities, store
+from har_analyzer.analysis import communities, community_names, store
 from har_analyzer.config import Paths
 
 FG = "following_list"
@@ -75,3 +75,60 @@ def test_threshold_sweep_does_not_store(two_groups, capsys):
     assert "Threshold sweep" in capsys.readouterr().out
     with store.opened(two_groups) as conn:
         assert conn.execute("SELECT COUNT(*) FROM community_membership").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------- names (LLM)
+class FakeClient:
+    """Answers with the next of ``answers`` (then "Group 1", "Group 2", …) and records the prompts."""
+
+    def __init__(self, *answers):
+        self.answers, self.prompts = list(answers), []
+
+    def health(self):
+        pass
+
+    def complete(self, prompt):
+        self.prompts.append(prompt)
+        return self.answers.pop(0) if self.answers else f"Group {len(self.prompts)}"
+
+
+def test_parse_strips_prefixes_quotes_and_long_answers():
+    assert community_names.parse('Name: "Italian Pro-Palestine Activists".\nThey are…', 40) == \
+        "Italian Pro-Palestine Activists"
+    assert community_names.parse("\n**Gaza Medics**", 40) == "Gaza Medics"
+    assert community_names.parse("Journalists covering the Middle East and North Africa", 30) == \
+        "Journalists covering the"
+    assert community_names.parse("  ...  ", 40) is None
+    assert community_names.parse("Mostly Italian unions. Name: Italian Labour Activists", 40) == \
+        "Italian Labour Activists"
+    assert community_names.parse("Polish groups, named below.\n\n**Name:** Polish Solidarity", 40) == \
+        "Polish Solidarity"
+
+
+def test_names_are_stored_distinct_and_skipped_on_the_next_run(two_groups):
+    result = communities.run(two_groups)
+    with store.opened(two_groups) as conn:
+        conn.execute("ATTACH DATABASE ? AS w", (str(two_groups.dataset_db),))
+        conn.execute("UPDATE w.users SET biography = 'Photographer in Rome', category = 'Artist' WHERE user_id = 'A'")
+        conn.commit()
+    client = FakeClient("Name: Roman Photographers", "roman photographers")
+    out = community_names.run(two_groups, client=client)
+    assert out == {"run_id": result["run_id"], "named": 4, "errors": 0, "skipped": 0}
+    assert "@a | - | Artist | Photographer in Rome" in client.prompts[0]
+    assert "follows @x1" in client.prompts[0] or "follows @y1" in client.prompts[0]
+    assert "Names already given" not in client.prompts[0]
+    assert "Roman Photographers" in client.prompts[1]              # the second prompt lists the first name
+    with store.opened(two_groups) as conn:
+        names = community_names.names(conn, result["run_id"])
+    assert names[1] == "Roman Photographers"
+    assert names[2] == "roman photographers (2)"                     # repeated name made distinct
+    again = FakeClient()
+    assert community_names.run(two_groups, client=again)["skipped"] == 4 and not again.prompts
+
+
+def test_unusable_answer_is_an_error_and_retried(two_groups):
+    communities.run(two_groups)
+    assert community_names.run(two_groups, client=FakeClient("Hikers", "..."))["errors"] == 1
+    retry = FakeClient("Climbers")
+    assert community_names.run(two_groups, client=retry)["named"] == 1
+    assert "Hikers" in retry.prompts[0]

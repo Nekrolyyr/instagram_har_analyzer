@@ -75,3 +75,13 @@ the highest degree. Choosing $\tau$ is a modelling decision. A \emph{sweep} comp
 once, filters it for each candidate $\tau$, and tabulates the number of edges, the number of
 communities, the largest community, the number of clustered accounts and $Q$. The threshold is then
 chosen from that table, before a run is stored.
+
+\paragraph{Names.} Optionally, the local language model of \cref{sec:comments} names each community.
+The prompt shows the profiles (username, full name, category, biography) of up to 15 members with the
+highest degree, those with a biography first, and the features above, with posts resolved to their
+author and the start of their caption. Communities are named largest first, and each prompt lists the
+names already given. Asked for the name alone, the model called nearly every community after the
+flotilla itself (``Global Sumud Flotilla Advocates''); the prompt therefore states that support for
+the flotilla does not distinguish the communities, asks for what does (country, language, profession,
+kind of account) and lets the model write one line of reasoning before the name. The names are
+descriptions for orientation in the viewer, not results: they are not validated against hand labels.

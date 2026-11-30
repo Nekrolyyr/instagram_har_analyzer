@@ -233,6 +233,24 @@ def test_pipeline_writes_a_complete_bundle(viewer_dataset):
     conn.close()
 
 
+def test_pipeline_exports_the_llm_names(viewer_dataset, tmp_path):
+    with store.opened(viewer_dataset) as conn:
+        run_id = conn.execute("SELECT MAX(run_id) FROM analysis_runs").fetchone()[0]
+        conn.executemany("INSERT INTO community_names VALUES (?, ?, ?, ?, '', 'h', 'm', '2026-01-01')",
+                         [(run_id, 1, "Fans of @a", "ok"), (run_id, 2, None, "error")])
+        conn.commit()
+    plain = sqlite3.connect(run(viewer_dataset, ViewerOptions(out=tmp_path / "p.netview", thumbnails=False,
+                                                              anonymize=False)))
+    rows = dict(plain.execute("SELECT source_id, name FROM communities"))
+    assert rows[1] == "Fans of @a" and rows[2] is None and rows[None] is None   # source community: no name
+    anon = sqlite3.connect(run(viewer_dataset, ViewerOptions(out=tmp_path / "a.netview", thumbnails=False)))
+    name = anon.execute("SELECT name FROM communities WHERE source_id = 1").fetchone()[0]
+    assert name.startswith("Fans of @u_")                                       # @handles anonymised
+    pseudo = sqlite3.connect(run(viewer_dataset, ViewerOptions(out=tmp_path / "s.netview", thumbnails=False,
+                                                               pseudonymize=True)))
+    assert pseudo.execute("SELECT COUNT(name) FROM communities").fetchone()[0] == 0
+
+
 def test_pipeline_is_deterministic_and_pseudonymizes(viewer_dataset, tmp_path):
     a = run(viewer_dataset, ViewerOptions(out=tmp_path / "a.netview", thumbnails=False))
     b = run(viewer_dataset, ViewerOptions(out=tmp_path / "b.netview", thumbnails=False, pseudonymize=True,

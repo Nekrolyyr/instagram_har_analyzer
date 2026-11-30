@@ -32,7 +32,8 @@ CREATE TABLE communities (
     id INTEGER PRIMARY KEY, source_id INTEGER, label TEXT, colour TEXT, is_source INTEGER,
     size INTEGER, size_with_absorbed INTEGER, cx REAL, cy REAL, cz REAL, radius REAL,
     sphere_radius REAL, ellipsoid BLOB, splats BLOB, mean_sentiment REAL, n_rated INTEGER,
-    top_users TEXT, top_features TEXT
+    top_users TEXT, top_features TEXT,
+    name TEXT                                   -- given by the LLM (NULL: the viewer names it itself)
 );
 CREATE TABLE community_sentiment (src INTEGER, dst INTEGER, mean REAL, n INTEGER, std REAL,
                                   PRIMARY KEY (src, dst));

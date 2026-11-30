@@ -70,6 +70,19 @@ CREATE TABLE IF NOT EXISTS community_summary (
     PRIMARY KEY (run_id, community_id)
 );
 
+-- Names given to the communities of a run by the LLM ('analyze name-communities').
+CREATE TABLE IF NOT EXISTS community_names (
+    run_id        INTEGER NOT NULL,      -- the communities run
+    community_id  INTEGER NOT NULL,
+    name          TEXT,                  -- NULL = no usable answer (status error)
+    status        TEXT NOT NULL,         -- ok | error
+    raw_output    TEXT,
+    prompt_hash   TEXT,
+    model_label   TEXT,
+    named_at      TEXT,
+    PRIMARY KEY (run_id, community_id)
+);
+
 CREATE TABLE IF NOT EXISTS similarity_edges (
     run_id  INTEGER NOT NULL,
     user_a  TEXT NOT NULL,

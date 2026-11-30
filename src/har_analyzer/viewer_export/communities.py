@@ -6,12 +6,15 @@
   "Source accounts". Most GSF accounts share too few features to be clustered, and without them
   nearly every comment would point at "no community".
 - Ids are renumbered 0 … C-1, largest first; ``UNCLUSTERED`` marks the rest.
+- ``name``: the name the LLM gave the community (``analyze name-communities``), if any.
 """
 
 import colorsys
 import json
 import logging
 from dataclasses import dataclass
+
+from ..analysis import community_names
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +32,7 @@ class Community:
     top_features: list[str]
     is_source: bool = False
     colour: str = ""
+    name: str | None = None
 
 
 def latest_run(conn) -> int | None:
@@ -58,6 +62,7 @@ def assign(conn, run_id: int, visible_users: list[str], whitelist_nodes: set[int
                                    "WHERE run_id = ? AND community_id IS NOT NULL", (run_id,)).fetchall())
     summaries = {r[0]: (json.loads(r[1] or "[]"), json.loads(r[2] or "[]")) for r in conn.execute(
         "SELECT community_id, top_users, top_features FROM community_summary WHERE run_id = ?", (run_id,))}
+    names = community_names.names(conn, run_id)
     groups: dict[int, list[int]] = {}
     for node, user_id in enumerate(visible_users):
         cid = membership.get(user_id)
@@ -69,7 +74,7 @@ def assign(conn, run_id: int, visible_users: list[str], whitelist_nodes: set[int
     for cid, members in kept:
         top_users, top_features = summaries.get(cid, ([], []))
         communities.append(Community(len(communities), cid, members, ", ".join(top_users[:3]) or f"#{cid}",
-                                     top_users, top_features))
+                                     top_users, top_features, name=names.get(cid)))
     of = [UNCLUSTERED] * len(visible_users)
     for c in communities:
         for node in c.members:
@@ -83,6 +88,7 @@ def assign(conn, run_id: int, visible_users: list[str], whitelist_nodes: set[int
                 of[node] = c.id
     for c, colour in zip(communities, palette(len(communities))):
         c.colour = colour
-    log.info("%d communities (run #%d) with %d of %d visible nodes", len(communities), run_id,
-             sum(len(c.members) for c in communities), len(visible_users))
+    log.info("%d communities (run #%d, %d named by the LLM) with %d of %d visible nodes", len(communities), run_id,
+             sum(c.name is not None for c in communities), sum(len(c.members) for c in communities),
+             len(visible_users))
     return of, communities

@@ -56,8 +56,18 @@ def _comments(args, paths: Paths) -> None:
 def _communities(args, paths: Paths) -> None:
     from . import communities
 
-    communities.run(paths, thresholds=args.threshold, method=args.method, min_features=args.min_features,
-                    max_df=args.max_df, graphml=args.graphml)
+    result = communities.run(paths, thresholds=args.threshold, method=args.method, min_features=args.min_features,
+                             max_df=args.max_df, graphml=args.graphml)
+    if args.name and "run_id" in result:
+        from . import community_names
+
+        community_names.run(paths, run_id=result["run_id"])
+
+
+def _name_communities(args, paths: Paths) -> None:
+    from . import community_names
+
+    community_names.run(paths, run_id=args.run, redo=args.redo, dry=args.dry_run)
 
 
 def _export_graph(args, paths: Paths) -> None:
@@ -85,7 +95,7 @@ def _seed_arguments(p) -> None:
 
 
 def add_parser(sub) -> None:
-    p = sub.add_parser("analyze", help="analyses on the dataset: comments (LLM), communities, activation")
+    p = sub.add_parser("analyze", help="analyses on the dataset: comments (LLM), communities (named by the LLM), activation")
     asub = p.add_subparsers(dest="analysis", required=True)
 
     a = asub.add_parser("report", help="overview of the analysis results (data/04_analysis.sqlite)")
@@ -119,7 +129,15 @@ def add_parser(sub) -> None:
     a.add_argument("--min-features", type=int, help="users with fewer features are left out (default: 3)")
     a.add_argument("--max-df", type=float, help="drop features shared by more than this share of users (0.05)")
     a.add_argument("--graphml", type=Path, help="write the similarity graph with a community attribute")
+    a.add_argument("--name", action="store_true",
+                   help="then let the LLM name the communities (as 'analyze name-communities')")
     a.set_defaults(func=_communities)
+
+    a = asub.add_parser("name-communities", help="name the communities of a run with the local LLM")
+    a.add_argument("--run", type=int, help="communities run id (default: the latest)")
+    a.add_argument("--redo", action="store_true", help="name all communities again, also those with a name")
+    a.add_argument("--dry-run", action="store_true", help="print the first rendered prompts without calling the model")
+    a.set_defaults(func=_name_communities)
 
     a = asub.add_parser("export-graph", help="GraphML: posts, comment edges weighted by sentiment to their "
                                              "authors, follows between the commenters")
