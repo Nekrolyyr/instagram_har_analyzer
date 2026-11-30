@@ -1,18 +1,14 @@
 # Local analysis settings (defaults: 'har-analyzer analyze comments --write-config' shows all keys).
 #
-# Active: bloomz-7b1-mt Q4_K_M with the tuned default prompts (ANALYSIS_PLAN.md §5.7).
-#   llama-server -m C:/Users/adate/models/bloomz-7b1-mt-q4_k_m.gguf -c 2048 --parallel 2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --port 8080
+# Active: Qwen2.5-7B-Instruct Q4_K_M with the stepwise sentiment (ANALYSIS_PLAN.md §5.8). The steps
+# were tuned with this model only.
+#   llama-server -m C:/Users/adate/models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf -c 8192 --parallel 4 -ngl 99 -fa on --port 8080
 [llm]
-model_label = "bloomz-7b1-mt-q4_k_m"
+model_label = "qwen2.5-7b-instruct-q4_k_m"
+prompt_format = "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+parallel = 4
 
-# Qwen2.5-7B-Instruct instead (best overall, AUC 0.947) – replace the [llm] table above with:
-#   llama-server -m C:/Users/adate/models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf -c 4096 --parallel 2 -ngl 99 --port 8080
+# bloomz-7b1-mt (the model of the old single sentiment prompt, §5.7) – not tested with the steps:
+#   llama-server -m C:/Users/adate/models/bloomz-7b1-mt-q4_k_m.gguf -c 2048 --parallel 2 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --port 8080
 # [llm]
-# model_label = "qwen2.5-7b-instruct-q4_k_m"
-# prompt_format = "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
-#
-# [comments.prompts.sentiment]
-# template = """The Global Sumud Flotilla is a civilian boat mission that tries to bring aid to Gaza and break the Israeli blockade.
-# Comment on a post by the flotilla: "{comment}"
-# On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about the flotilla?
-# Answer with one number."""
+# model_label = "bloomz-7b1-mt-q4_k_m"

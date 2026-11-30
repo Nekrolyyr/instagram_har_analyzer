@@ -37,22 +37,77 @@ grammar = 'root ::= " "? ("0" | "-"? [1-5])'
 
 [comments]
 subject = "the Global Sumud Flotilla and its participants"
-skip_without_letters = true        # emoji-only / @mention-only comments are not sent (stored as skipped)
+skip_without_letters = true        # relevance: emoji-only / @mention-only comments are not sent (stored as skipped)
 batch_size = 50                    # commit results every N ratings
+
+# Sentiment towards the GSF in three steps (ANALYSIS_PLAN.md 5.8):
+#   0. rules: emoji-only and @mention-only comments get a fixed score, the model is not asked;
+#   1. base sentiment: the five questions below, each answered 1 / 0 / -1, summed to -5 … 5;
+#   2. target: whom the comment is about or said to (bios of the tagged accounts as context). For
+#      the targets in [comments.sentiment.flip] the sign of the base sentiment is reversed.
+# Placeholders: base_template {context} {comment} {question};
+#               target_template {context} {poster} {poster_name} {caption} {comment} {tagged}
+# Neither step shows the post caption: a supportive caption pulls every comment upwards (5.7), and
+# captions such as "Tell your government to act" pulled plain insults towards B (5.8).
+[comments.sentiment]
+context = "The Global Sumud Flotilla is a civilian boat mission that tries to bring aid to Gaza and break the Israeli blockade."
+# "Answer 0 if …": without it, questions and plain information ("Any updates?") came out positive.
+base_template = """{context}
+Instagram comment under a post by the flotilla: "{comment}"
+{question}
+Answer 0 if the comment does not clearly show it. Answer with 1, 0 or -1 only."""
+questions = [
+    "Is this comment positive (1), neutral (0) or negative (-1)?",
+    "How does the writer feel about the person or group the comment is mainly directed at: positively (1), neutral (0) or negatively (-1)?",
+    "Does the writer wish that person or group well, for example by praying for, thanking or encouraging them (1), neither (0), or wish them harm, failure or punishment (-1)?",
+    "Does the writer show respect or admiration (1), neither (0), or contempt, mockery or insults (-1) towards that person or group?",
+    "Does the writer approve of what that person or group is doing (1), neither (0), or disapprove of or condemn it (-1)?",
+]
+# No {context} here and "Ignore whether … friendly or hostile": with the supportive context line
+# Qwen answered "not the flotilla" for most insults of the flotilla, and the flip made them +5 (5.8).
+target_template = """Comment under an Instagram post by @{poster}, an account of the Global Sumud Flotilla (a boat mission to Gaza): "{comment}"
+{tagged}
+Ignore whether the comment is friendly or hostile. Who is it mainly about, or who is it said to? "You" usually means the flotilla's participants, but a comment that names or tags someone else is usually about them.
+A: the flotilla, its participants or the account that posted
+B: politicians or governments (not Israel's)
+C: Israel, its government or army
+D: another outside group, e.g. the media, the UN or the world
+E: another group on the flotilla's side, e.g. Palestinians or the people of Gaza
+Answer with one letter."""
+
+# soft: score = base * (P(keep) - P(flip)) over the target answers – an unsure target pulls the score
+#       towards 0 instead of flipping it (better on the hand labels and steadier between runs, 5.8);
+# hard: the sign of the base is reversed when the most likely target is set to flip.
+flip_mode = "soft"
+
+# true = the sign of the base sentiment is reversed for comments directed at this target
+[comments.sentiment.flip]
+gsf = false
+politicians = true
+israel = true
+outside = true
+support = false
+
+# Step 0. Scores -5 … 5; the emoji classes are in analysis/comments/rules.py.
+[comments.sentiment.rules]
+enabled = true
+positive = 5                       # ❤️ 👏 🙏 🇵🇸 💪 🕊 🍉 …
+sympathy = 3                       # 😢 💔 😭 🥺 … only: sad about what happens to the flotilla
+hostile = -5                       # 🤡 💩 🤮 🖕 👎 🐀 … (also 💩 next to 🇵🇸)
+mocking = -3                       # 😂 🤣 💀 … only: laughing at the post
+israel_flag = -5                   # 🇮🇱 alone or with hearts; 🇮🇱 with 🖕 💩 😡 scores the opposite
+anger_base = -5                    # 😡 🤬 only: step 1 skipped with this base, step 2 decides at whom
+tag_official = 3                   # only tags a government, politician, institution or public account
+tag_israel = -3                    # only tags Israeli (and private) accounts (with 🖕 💩 😡: the opposite)
+tag_private = 0                    # only tags private accounts: shares the post
+official_accounts = []             # usernames to count as official in addition to the name patterns
+israel_accounts = []               # usernames to count as Israeli in addition to the name patterns
 
 # Placeholders: {subject} {poster} {poster_name} {caption} {comment} {parent_comment}
 # Put the parts shared by many comments (caption) first: llama.cpp caches the common prefix.
 # A prompt with 'labels' is scored by the probabilities of those answer words (first token, matched
 # by prefix), score = sum(p * value) / sum(p); without 'labels' the answer is a number (see scoring).
 # A prompt table in analysis.toml replaces the default table completely (template and labels).
-#
-# Sentiment: tuned for BLOOMZ on 454 hand-labelled comments (ANALYSIS_PLAN.md 5.7). Without the
-# caption and with positive/negative answer words it ranks far better than the -5 … 5 question.
-[comments.prompts.sentiment]
-template = """Comment on a post by the Global Sumud Flotilla: "{comment}"
-What is the attitude of this comment towards the flotilla: positive or negative?"""
-labels = { positive = 5, negative = -5 }
-
 [comments.prompts.relevance]
 template = """Post by @{poster}: "{caption}"
 Comment: "{comment}"
@@ -148,6 +203,9 @@ def load(root: Path) -> dict:
         return copy.deepcopy(DEFAULTS)
     with path.open("rb") as fh:
         user = tomllib.load(fh)
+    if "sentiment" in user.get("comments", {}).get("prompts", {}):
+        raise SystemExit(f"{path}: [comments.prompts.sentiment] is no longer used – the sentiment is rated in "
+                         f"steps, configured in [comments.sentiment] (see 'analyze comments --write-config')")
     cfg = _merge(DEFAULTS, user)
     # A prompt table replaces the default one: otherwise default 'labels' would stick to a new template.
     for dim, spec in user.get("comments", {}).get("prompts", {}).items():

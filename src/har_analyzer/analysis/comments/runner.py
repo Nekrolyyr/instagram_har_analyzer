@@ -1,5 +1,7 @@
 """``analyze comments``: rate every comment with the local LLM, one prompt per dimension.
 
+The sentiment is not one prompt but three steps (rules, base sentiment, target; see sentiment.py).
+
 Results are keyed by (comment, dimension, prompt hash). A re-run only sends what is missing for the
 current prompts, so a run can be interrupted at any time; editing a prompt re-rates exactly the
 comments rated with the old one.
@@ -12,9 +14,10 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 
 from ...config import Paths
+from ...restructure import whitelist
 from .. import config as analysis_config
 from .. import store
-from . import prompts
+from . import prompts, sentiment
 from .llm import LlamaClient, LLMError, LLMUnavailable
 
 log = logging.getLogger(__name__)
@@ -39,6 +42,7 @@ class Task:
     prompt: str | None          # None = skipped without asking the model
     skip_reason: str = ""
     labels: dict | None = None  # answer words -> score (label scoring)
+    job: sentiment.Job | None = None  # sentiment: rule outcome and step prompts (prompt = all of them)
 
 
 def select_comments(conn, media_pks: list[str] | None, limit: int | None) -> list[dict]:
@@ -54,7 +58,12 @@ def current_prompts(cfg: dict) -> dict[str, tuple[str, str]]:
     """dimension -> (template, hash) for the configured dimensions."""
     out = {}
     subject = cfg["comments"]["subject"]
+    steps = sentiment.Spec.from_config(cfg)
+    out["sentiment"] = (steps.describe(), prompts.prompt_hash("sentiment", steps.describe(), subject, cfg["llm"],
+                                                              steps.hash_extra()))
     for dim in prompts.DIMENSIONS:
+        if dim == "sentiment":
+            continue
         spec = cfg["comments"]["prompts"].get(dim)
         if not spec or not spec.get("template") or spec.get("enabled") is False:
             continue
@@ -65,17 +74,26 @@ def current_prompts(cfg: dict) -> dict[str, tuple[str, str]]:
 
 
 def prompt_labels(cfg: dict) -> dict[str, dict | None]:
-    return {dim: (spec or {}).get("labels") for dim, spec in cfg["comments"]["prompts"].items()}
+    """Per dimension the settings besides the template that are hashed (answer words; sentiment rules)."""
+    out = {dim: (spec or {}).get("labels") for dim, spec in cfg["comments"]["prompts"].items()}
+    out["sentiment"] = sentiment.Spec.from_config(cfg).hash_extra()
+    return out
 
 
 def build_tasks(rows: list[dict], cfg: dict, active: dict[str, tuple[str, str]], done: set[tuple]) -> list[Task]:
     subject, llm = cfg["comments"]["subject"], cfg["llm"]
     skip_empty = cfg["comments"]["skip_without_letters"]
     labels = prompt_labels(cfg)
+    spec = sentiment.Spec.from_config(cfg)
     tasks = []
     for row in rows:
         for dim, (template, phash) in active.items():
             if (row["comment_pk"], dim, phash) in done:
+                continue
+            if dim == "sentiment":
+                job = sentiment.build_job(row, spec, llm)
+                every = "\n\n".join([*job.base_prompts, job.target_prompt]) if job.asks_model else None
+                tasks.append(Task(row, dim, phash, every, job=job))
                 continue
             if dim in prompts.PARENT_DIMENSIONS and not row["parent_comment_pk"]:
                 continue                                  # top-level comment: no parent to compare with
@@ -113,9 +131,13 @@ def _register_prompts(conn, active: dict, cfg: dict) -> None:
     conn.commit()
 
 
-def _rate(client: LlamaClient, task: Task, llm: dict) -> tuple[Task, float | None, str, str, int]:
+def _rate(client: LlamaClient, task: Task, llm: dict,
+          spec: sentiment.Spec) -> tuple[Task, float | None, str, str, int]:
     start = time.perf_counter()
     elapsed = lambda: int((time.perf_counter() - start) * 1000)  # noqa: E731
+    if task.job is not None:
+        score, status, raw = sentiment.rate(client, task.job, spec, llm)
+        return task, score, status, raw, elapsed()
     try:
         if task.labels:
             probs = client.first_token_probs(task.prompt, llm["n_probs"])
@@ -172,13 +194,15 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
         elif owners:
             media_pks = store.media_of_owners(conn, store.resolve_owners(conn, owners))
         rows = select_comments(conn, media_pks, limit)
+        spec = sentiment.Spec.from_config(cfg)
+        sentiment.attach_tagged(conn, rows, set(whitelist.load(paths.whitelist) or ()), spec.rules)
         if dry:
             dry_run(rows, cfg, active)
             return {}
 
         tasks = build_tasks(rows, cfg, active, _done(conn, active, redo, retry_errors))
         to_ask = sum(1 for t in tasks if t.prompt is not None)
-        log.info("%d comments selected, %d ratings missing (%d for the model, %d skipped)",
+        log.info("%d comments selected, %d ratings missing (%d for the model, %d by rule or skipped)",
                  len(rows), len(tasks), to_ask, len(tasks) - to_ask)
         client = client or LlamaClient(cfg["llm"])
         if to_ask:
@@ -193,10 +217,16 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
                                                     "prompts": {d: h for d, (_, h) in active.items()},
                                                     "media": media, "owners": owners, "limit": limit,
                                                     "redo": redo})
-        counts = {"ok": 0, "error": 0, "skipped": 0}
+        counts = {"ok": 0, "error": 0, "skipped": 0, "rule": 0}
         for task in (t for t in tasks if t.prompt is None):
-            _store(conn, run_id, task, None, "skipped", task.skip_reason, None)
-            counts["skipped"] += 1
+            if task.job is not None:                          # sentiment step 0: a rule scored or skipped it
+                _, score, status, raw, _ = _rate(client, task, cfg["llm"], spec)
+                _store(conn, run_id, task, score, status, raw, None)
+                counts[status] += 1
+                counts["rule"] += status == "ok"
+            else:
+                _store(conn, run_id, task, None, "skipped", task.skip_reason, None)
+                counts["skipped"] += 1
         conn.commit()
 
         batch = cfg["comments"]["batch_size"]
@@ -205,7 +235,8 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
         workers = max(1, cfg["llm"]["parallel"])
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                pending = {pool.submit(_rate, client, t, cfg["llm"]) for _, t in zip(range(workers * 2), queue)}
+                pending = {pool.submit(_rate, client, t, cfg["llm"], spec)
+                           for _, t in zip(range(workers * 2), queue)}
                 while pending:
                     completed, pending = wait(pending, return_when=FIRST_COMPLETED)
                     for future in completed:
@@ -215,7 +246,7 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
                         finished += 1
                         nxt = next(queue, None)
                         if nxt is not None:
-                            pending.add(pool.submit(_rate, client, nxt, cfg["llm"]))
+                            pending.add(pool.submit(_rate, client, nxt, cfg["llm"], spec))
                         if finished % batch == 0:
                             conn.commit()
                         if finished % 100 == 0:
@@ -232,6 +263,7 @@ def run(paths: Paths, media: list[str] | None = None, owners: list[str] | None =
             conn.commit()
             summary = {**counts, "comments": len(rows), "interrupted": interrupted}
             store.finish_run(conn, run_id, summary)
-        log.info("Comment rating run #%d: %d ok, %d errors, %d skipped%s", run_id, counts["ok"], counts["error"],
-                 counts["skipped"], " (interrupted)" if interrupted else "")
+        log.info("Comment rating run #%d: %d ok (%d sentiment scores by rule), %d errors, %d skipped%s", run_id,
+                 counts["ok"], counts["rule"], counts["error"], counts["skipped"],
+                 " (interrupted)" if interrupted else "")
         return {"run_id": run_id, **summary}

@@ -264,7 +264,7 @@ Settings and prompts live in `analysis.toml` in the project root (all keys optio
 
 | Command | What it does |
 |---|---|
-| `analyze comments [--media CODE… \| --owner USERNAME…] [--limit N] [--dry-run] [--redo] [--retry-errors]` | Rates every comment with a local LLM: sentiment towards the GSF and its participants, relevance to the post and, for replies, relevance to the parent comment (-5 … +5). Resumable; editing a prompt re-rates only what the old prompt rated. |
+| `analyze comments [--media CODE… \| --owner USERNAME…] [--limit N] [--dry-run] [--redo] [--retry-errors]` | Rates every comment with a local LLM: sentiment towards the GSF and its participants (rules for emoji-only and tag-only comments, then five questions and the comment's target), relevance to the post and, for replies, relevance to the parent comment (-5 … +5). Resumable; editing a prompt re-rates only what the old prompt rated. |
 | `analyze comments --export-sample FILE.csv [--sample 150]` | Writes a blind sample stratified by script and post for hand labelling. |
 | `analyze communities [--threshold T \| T1,T2,…] [--method louvain\|components] [--min-features N] [--graphml FILE]` | Groups users with similar local networks (cosine similarity of follow / engagement / mention vectors). A threshold list prints a sweep table. |
 | `analyze activation (--media CODE… \| --owner USERNAME… \| --all) [--per-post] [--out FILE.json] [--graphml FILE]` | Owner audience, primary exposure (interacted), secondary exposure (followers of primary users), crosslinks, each with its follow-list coverage. |
@@ -290,46 +290,64 @@ har-analyzer analyze comments                      # everything (Ctrl+C is safe,
 
 Scores come from the model's probabilities, not from a single sampled answer:
 
-- **Prompts with `labels`** (the default sentiment prompt) score the answer words, e.g.
-  `labels = { positive = 5, negative = -5 }`: the score is the probability-weighted mean of the
-  words' values. This is what BLOOMZ was trained for.
+- **Prompts with `labels`** score the answer words, e.g. `labels = { agree = 5, disagree = -5 }`:
+  the score is the probability-weighted mean of the words' values.
 - **Prompts without `labels`** with `scoring = "expected"` (default) take the probability-weighted
   mean of the number tokens -5 … 5. `scoring = "argmax"` takes the single answer, restricted to
   -5 … 5 with a GBNF grammar. Small models answer "5" to almost everything, so avoid it there.
 
-The default sentiment prompt leaves out the post caption. In the prompt tuning on 454
-hand-labelled comments (ANALYSIS_PLAN.md §5.7) the caption made every comment look more supportive.
 A prompt table in `analysis.toml` replaces the default table completely (template and labels).
 Prompt placeholders: `{subject}`, `{poster}`, `{poster_name}`, `{caption}`, `{comment}`,
 `{parent_comment}`.
 
-| Model | Sentiment prompt | Hostile vs supportive ranked correctly |
-|---|---|---|
-| bloomz-1b7 | default (positive/negative) | 89 % |
-| bloomz-7b1-mt (largest BLOOMZ for 8 GB) | default (positive/negative) | 94 % |
-| Qwen2.5-7B-Instruct | context line + number (see below) | 95 % |
+#### Sentiment in steps
 
-**Recommended model:** Qwen2.5-7B-Instruct Q4_K_M (from `Qwen/Qwen2.5-7B-Instruct-GGUF`, 4.7 GB,
-fits an 8 GB GPU). It ranks best and is the only model that uses the whole −5 … +5 scale. Qwen is a
-chat model, so it needs its chat template and its own sentiment prompt (it answers the
-positive/negative question with a sentence):
+The sentiment towards the GSF is not one prompt but three steps, set in `[comments.sentiment]`
+(`analyze comments --write-config` shows all keys; details in ANALYSIS_PLAN.md §5.8):
+
+0. **Rules, no model.** Emoji-only and @mention-only comments (a third of all comments, skipped
+   before) get a fixed score: ❤️ 👏 🙏 🇵🇸 +5, 😢 💔 +3, 😂 -3, 🤡 💩 🤮 -5, 🇮🇱 -5 (but 🇮🇱 with 🖕 💩
+   +5), a comment that only tags a government, politician or institution (`@auswaertigesamt`) +3.
+   Only 😡 goes on to step 2, with a base of -5. Mixed signals (👏👏🤣🤣) go to the model.
+1. **Base sentiment.** Five questions (tone, feeling, good or ill wishes, respect or contempt,
+   approval), each answered 1 / 0 / -1, summed to -5 … 5.
+2. **Target.** Whom the comment is about or said to: the flotilla, politicians, Israel, another
+   outside group or another group on the flotilla's side, with the bios of the tagged accounts.
+   For politicians, Israel and outside groups the sign is flipped – "Shame on you @bundeskanzler"
+   supports the flotilla. `flip_mode = "soft"` (default) weighs the flip by the target
+   probabilities, so an unsure target pulls the score towards 0.
+
+`analyze comments` stores one `sentiment` row per comment; `raw_output` holds the rule, the five
+answers, the target probabilities and the sign. Neither step shows the post caption.
+
+On the held-out half of the hand-labelled comments (173; two runs):
+
+| | Hostile vs supportive ranked correctly | Supportive comments attacking Israel or governments vs hostile | Same class (−/0/+) | Neutral scored positive | Supportive scored negative |
+|---|---|---|---|---|---|
+| old single prompt, bloomz-7b1-mt | 92 % | 81 % | 73 % | 13 of 25 | 15 of 57 |
+| steps, Qwen2.5-7B-Instruct | 91–92 % | 84–86 % | 77–80 % | 5–6 of 25 | 4–5 of 57 |
+
+The ranking is as good as before; the gain is the calibration (no positive tilt) and the comments
+without words, which were skipped before.
+
+**Model:** Qwen2.5-7B-Instruct Q4_K_M (from `Qwen/Qwen2.5-7B-Instruct-GGUF`, 4.7 GB, fits an 8 GB
+GPU). The steps were tuned and validated with it only; BLOOMZ was not tested with them. Qwen is a
+chat model, so it needs its chat template:
 
 ```toml
 # analysis.toml
 [llm]
 model_label = "qwen2.5-7b-instruct-q4_k_m"
 prompt_format = "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
-
-[comments.prompts.sentiment]
-template = """The Global Sumud Flotilla is a civilian boat mission that tries to bring aid to Gaza and break the Israeli blockade.
-Comment on a post by the flotilla: "{comment}"
-On a scale from -5 (very hostile) to +5 (very supportive), how does the comment feel about the flotilla?
-Answer with one number."""
+parallel = 4
 ```
 
 ```bash
-llama-server -m qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf -c 4096 --parallel 2 -ngl 99 --port 8080
+llama-server -m qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf -c 8192 --parallel 4 -ngl 99 -fa on --port 8080
 ```
+
+A comment with words takes six to eleven requests (a second one when the model answers "-" and
+then the digit), about 0.5 s per comment on an RTX 3060 Ti.
 
 ### Activation over time
 

@@ -8,6 +8,9 @@ DIMENSIONS = ("sentiment", "relevance", "relevance_parent", "stance_parent")
 # Dimensions that compare a reply with its parent comment: only rated for replies.
 PARENT_DIMENSIONS = frozenset({"relevance_parent", "stance_parent"})
 PLACEHOLDERS = ("subject", "poster", "poster_name", "caption", "comment", "parent_comment")
+# The sentiment steps (sentiment.py) have their own placeholders.
+BASE_PLACEHOLDERS = ("context", "comment", "question")
+TARGET_PLACEHOLDERS = ("context", "poster", "poster_name", "caption", "comment", "tagged")
 # llm settings that change the answer – part of the prompt hash
 HASHED_LLM_KEYS = ("model_label", "scoring", "prompt_format", "temperature", "n_predict", "n_probs", "grammar",
                    "max_caption_chars", "max_comment_chars")
@@ -31,11 +34,11 @@ def has_letters(text: str | None) -> bool:
     return any(ch.isalpha() for ch in _MENTION.sub("", text or ""))
 
 
-def check_template(dimension: str, template: str) -> None:
+def check_template(dimension: str, template: str, allowed: tuple[str, ...] = PLACEHOLDERS) -> None:
     for name in re.findall(r"(?<!\{)\{(\w*)\}(?!\})", template):
-        if name not in PLACEHOLDERS:
+        if name not in allowed:
             raise SystemExit(f"prompt '{dimension}': unknown placeholder {{{name}}} "
-                             f"(available: {', '.join('{' + p + '}' for p in PLACEHOLDERS)}; "
+                             f"(available: {', '.join('{' + p + '}' for p in allowed)}; "
                              f"write {{{{ and }}}} for literal braces)")
 
 
@@ -76,19 +79,19 @@ def sign_tokens(probs: dict[str, float]) -> dict[int, tuple[str, float]]:
     return out
 
 
-def _digit_mean(probs: dict[str, float]) -> float | None:
+def _digit_mean(probs: dict[str, float], max_abs: int = 5) -> float | None:
     digits = {}
     for token, p in probs.items():
         match = _NUMBER_TOKEN.match(token)
-        if match and match.group(1).isdigit() and 1 <= int(match.group(1)) <= 5:
+        if match and match.group(1).isdigit() and 1 <= int(match.group(1)) <= max_abs:
             digits[int(match.group(1))] = digits.get(int(match.group(1)), 0) + p
     mass = sum(digits.values())
     return sum(v * p for v, p in digits.items()) / mass if mass else None
 
 
 def expected_score(probs: dict[str, float], after_sign: dict[int, dict[str, float]] | None = None,
-                   ) -> tuple[float | None, float]:
-    """Probability-weighted mean of the answers -5 … 5 and the probability mass they carry.
+                   max_abs: int = 5) -> tuple[float | None, float]:
+    """Probability-weighted mean of the answers -max_abs … max_abs and the probability mass they carry.
 
     ``probs`` are the first answer token's probabilities. Single tokens like " 5" or " -5" count
     directly; a bare sign token counts with the digit distribution after it, ``after_sign[±1]``
@@ -96,11 +99,11 @@ def expected_score(probs: dict[str, float], after_sign: dict[int, dict[str, floa
     mass, total = 0.0, 0.0
     for token, p in probs.items():
         match = _NUMBER_TOKEN.match(token)
-        if match and -5 <= int(match.group(1)) <= 5:
+        if match and -max_abs <= int(match.group(1)) <= max_abs:
             mass += p
             total += p * int(match.group(1))
     for sign, (_, p_sign) in sign_tokens(probs).items():
-        digit = _digit_mean((after_sign or {}).get(sign) or {})
+        digit = _digit_mean((after_sign or {}).get(sign) or {}, max_abs)
         if digit is not None:
             mass += p_sign
             total += p_sign * sign * digit
@@ -124,6 +127,20 @@ def label_score(probs: dict[str, float], labels: dict[str, float]) -> tuple[floa
                 total += p * value
                 break
     return (round(total / mass, 3) if mass else None), mass
+
+
+def option_probs(probs: dict[str, float], options: tuple[str, ...]) -> tuple[dict[str, float], float]:
+    """Probability per answer option (single letters such as "A"), normalised over the options, and
+    the probability mass the options carry.
+
+    A token counts for an option if it is the option, maybe with spaces or a trailing ".", ":" or ")"."""
+    found = dict.fromkeys(options, 0.0)
+    for token, p in probs.items():
+        t = token.strip().rstrip(".:)").upper()
+        if t in found:
+            found[t] += p
+    mass = sum(found.values())
+    return ({o: v / mass for o, v in found.items()} if mass else {}), mass
 
 
 def parse_score(output: str) -> int | None:

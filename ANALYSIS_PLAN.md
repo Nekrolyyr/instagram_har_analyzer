@@ -403,6 +403,83 @@ Findings:
 - Relevance prompts were not tuned (there are no relevance labels). They still include the caption,
   which relevance needs by definition.
 
+### 5.8 Sentiment in steps: rules, base sentiment, target (2026-11-30)
+
+**Problem.** The single question ("attitude towards the flotilla?") leaned positive: with
+bloomz-7b1-mt 62 % of the rated comments scored above +1, half of the neutral reference comments did
+too, and 38 of 137 supportive ones came out negative – mostly those that attack Israel or
+governments. The model did not see that a comment tagging `@auswaertigesamt` speaks to the German
+foreign office. 7,189 emoji-only and tag-only comments (35 %) were skipped.
+
+**Design** (`analysis/comments/rules.py`, `sentiment.py`, `[comments.sentiment]`):
+
+0. *Rules.* Comments without letters after removing @mentions. Emojis are grouped into classes
+   (positive, sympathy, hostile, mocking, anger) plus the 🇮🇱 and 🇵🇸 flags, which mark the target:
+   🇮🇱 alone or with hearts is pro-Israel (-5), 🇮🇱 with 🖕 💩 is against Israel (+5), 🇵🇸 with 💩 is
+   against Palestine (-5). Tagged accounts are classified as source (whitelist), Israeli, official
+   (government, politics, institutions – by profile category and name patterns, also for misspelt
+   tags and accounts without a profile), public (verified, ≥ 100k followers, media) or private.
+   Tag-only comments: official or public +3 (the posts ask followers to tag their government), only
+   Israeli -3, only private 0. Anger-only (😡) skips step 1 with base -5, and step 2 decides at whom
+   it is aimed. Mixed signals go to the model. On the dataset: 7,190 comments are handled by a rule,
+   619 of them skipped (empty, ".", other countries' flags).
+1. *Base sentiment.* Five questions, each answered 1 / 0 / -1 and scored as the probability-weighted
+   mean (a second request after a bare "-"), summed to -5 … 5: tone; feeling towards the person or
+   group the comment is mainly directed at; good or ill wishes; respect or contempt; approval.
+2. *Target.* A / B / C / D / E = flotilla, politicians, Israel, other outside group, other group on
+   the flotilla's side, with the bios of the tagged accounts. B, C and D flip the sign.
+
+**Tuning** with Qwen2.5-7B-Instruct on the reference set of 5.7 (362 of the 454 comments are still
+in the dataset; same dev / test split). The step 1 answers were cached while step 2 varied:
+
+| Step 2 variant | S>H (dev) | Hostile → + (dev, of 90) |
+|---|---|---|
+| caption + "who is the comment directed at?" | 0.38 (all) | 143 of 181 (all) |
+| + option A says insults of the flotilla are aimed at it | 0.64 | 41 |
+| without the caption | 0.79 | 22 |
+| + C only when the comment speaks to or accuses Israel | 0.84 | 15 |
+| without the context line, "ignore whether friendly or hostile", "'you' means the participants, unless someone else is named or tagged" | **0.93** | **7** |
+
+Findings:
+- **Qwen confuses the target with the stance.** With the supportive context sentence ("a civilian
+  boat mission that tries to bring aid …") it answered "not aimed at the flotilla" for most insults
+  of the flotilla ("Fuck off stupid": P(no) = 0.999 for a yes/no gate) and "Israel" for comments that
+  defend Israel, and the flip turned -5 into +5. Removing the context line from step 2 and telling
+  the model to ignore friendliness fixed most of it.
+- **The caption misleads step 2.** Captions such as "Tell the UK Government to end its complicity"
+  sent plain insults ("Idiot") to B with P = 1.0.
+- **Naming the target in the step 1 questions** (step 2 first, then "How does the writer feel about
+  Israel?") ranked slightly better (S>H 0.938 vs 0.920 on all) but tilted positive (18 vs 12
+  hostile comments above +1, neutral mean +0.89 vs +0.59): the model rates general negativity
+  whatever target is named. Not used.
+- **"Answer 0 if the comment does not clearly show it"** in step 1, together with the final step 2
+  prompt, stops questions and plain information ("Any updates?", "Is there a tracker?") from scoring
+  positive: neutral comments above +1 fell from 35 to 9–13 of 44.
+- **Hard flips are unstable.** Two runs of the same configuration differed by more than 0.5 on 11
+  of 362 comments, some from +4.4 to -4.4 (llama-server's batched numerics move near-tie target
+  probabilities). The soft flip, score = base × (P(keep) − P(flip)), was better on both runs and cut
+  the largest difference between them from about 9 to 3.3. It is the default (`flip_mode`).
+
+**Result** on the held-out test half (n = 173: 91 hostile, 25 neutral, 57 supportive), two runs of
+the final configuration:
+
+| | S>H | T>H | rho | Same class | Neutral → + | Supportive → − | Hostile → + |
+|---|---|---|---|---|---|---|---|
+| old prompt, bloomz-7b1-mt | 0.915 | 0.812 | 0.703 | 73 % | 13 | 15 | 4 |
+| steps, hard flip | 0.885–0.906 | 0.793–0.830 | 0.68–0.72 | 79–80 % | 5–6 | 5–8 | 6 |
+| **steps, soft flip** | 0.914–0.924 | **0.840–0.858** | **0.72–0.74** | **77–80 %** | **5–6** | **4–5** | 4–6 |
+
+Ranking hostile against supportive comments is as good as before; the gain is in calibration. The
+positive tilt is gone (neutral and supportive comments land in their class), the supportive
+comments that attack Israel or governments rank better, and the emoji-only and tag-only third of
+the comments is now rated. On all 362 comments, including the dev half used for tuning, the soft
+flip reaches S>H 0.936–0.943 and T>H 0.883–0.897.
+
+Remaining errors: hostile comments that speak as Israel ("Coming to Israel on one of our most sacred
+days …") still target C, and some supportive comments that attack Israel without naming it early
+target A. The emoji and tag rules have no hand labels; they were checked by reading 12 random
+comments per rule.
+
 ## 6. `analyze communities`: cosine similarity
 
 ### 6.1 User vector

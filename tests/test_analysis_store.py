@@ -10,12 +10,12 @@ from har_analyzer.cli import main
 def test_config_defaults_and_partial_override(tmp_path):
     assert config.load(tmp_path)["llm"]["url"] == "http://127.0.0.1:8080"
     (tmp_path / "analysis.toml").write_text('[llm]\nurl = "http://gpu:9000"\n'
-                                            '[comments.prompts.sentiment]\ntemplate = "S {comment}"\n',
+                                            '[comments.prompts.relevance_parent]\ntemplate = "S {comment}"\n',
                                             encoding="utf-8")
     cfg = config.load(tmp_path)
     assert cfg["llm"]["url"] == "http://gpu:9000"
     assert cfg["llm"]["n_predict"] == 4                              # untouched key kept
-    assert cfg["comments"]["prompts"]["sentiment"]["template"] == "S {comment}"
+    assert cfg["comments"]["prompts"]["relevance_parent"]["template"] == "S {comment}"
     assert "{caption}" in cfg["comments"]["prompts"]["relevance"]["template"]
 
 

@@ -4,9 +4,11 @@ Each comment $x\in\Comments$ is rated on up to three \emph{dimensions}, each wit
 \emph{sentiment} towards the subject of the study, \emph{relevance} to the post, and, for replies,
 \emph{relevance to the parent comment}. A template is filled with the comment text and, depending on the
 dimension, the post caption, the poster or the parent text. Texts are truncated to a fixed length.
-Comments without any letters (emoji-only or mention-only) are stored as \emph{skipped} without
-querying the model, and so are replies whose parent comment was never captured. The model runs
-locally behind an HTTP completion server \cite{llamacpp}, so no text leaves the machine.
+For relevance, comments without any letters (emoji-only or mention-only) are stored as
+\emph{skipped} without querying the model, and so are replies whose parent comment was never
+captured. Sentiment is rated in steps, and rules score most comments without letters
+(\cref{sec:sentiment-steps}). The model runs locally behind an HTTP completion server
+\cite{llamacpp}, so no text leaves the machine.
 
 \paragraph{Scores from probabilities.} A sampled answer from a small model is unstable and clusters
 at the ends of the scale. The score is therefore an \emph{expectation} over the model's distribution
@@ -55,6 +57,33 @@ Editing a prompt changes $h$, so exactly the comments rated with the old prompt 
 interrupted run continues where it stopped. Requests are sent concurrently up to the server's
 parallelism, and results are committed in batches. The results view exposes, per comment and
 dimension, the score under the currently active prompt.
+
+\subsection{Sentiment in steps}\label{sec:sentiment-steps}
+A single question about the attitude towards the flotilla mixes two things: how friendly a comment
+is, and whom it addresses. A comment that attacks Israel or a government that does nothing is hostile
+in tone but supports the flotilla. The sentiment is therefore rated in three steps.
+
+\emph{Step 0: rules.} A comment without letters after removing its mentions is rated without the
+model. Its emojis fall into classes (positive, sympathy, hostile, mocking, anger), and the Israeli and
+Palestinian flags mark the target, so that the Israeli flag next to hostile emojis counts as hostility
+towards Israel. A comment that only tags accounts is rated by their kind: tagging a government,
+politician or institution answers the posts' call to put pressure on them. A rule either fixes the
+score, or fixes only the base sentiment $b$ (anger alone) and leaves step 2 to the model, or leaves
+the comment to steps 1 and 2.
+
+\emph{Step 1: base sentiment.} Five questions $q_1,\dots,q_5$ ask about tone, feeling, good or ill
+wishes, respect and approval, each towards the person or group the comment is mainly directed at.
+Each answer $a_k\in\{-1,0,1\}$ is number-scored with $Z=\{-1,0,1\}$, and $b=\sum_k \hat a_k\in[-5,5]$.
+
+\emph{Step 2: target.} The model chooses the addressee $g$ among the flotilla, politicians, Israel,
+another outside group and another group on the flotilla's side, given the comment and the profiles
+of the tagged accounts. $F$ is the set of targets that reverse the sign (politicians, Israel, outside
+groups). With $p(g)$ the normalised probabilities of the answer letters, the score is
+\begin{equation}
+  \hat s = b\,\Bigl(1-2\sum_{g\in F}p(g)\Bigr),
+\end{equation}
+a \emph{soft} flip: a certain target keeps or reverses $b$, an uncertain one pulls the score towards
+zero. The \emph{hard} flip reverses $b$ when the most likely target is in $F$.
 
 \subsection{Validation against human labels}\label{sec:validation}
 Model scores are only reported once they agree with human judgement. A blind sample (without model
