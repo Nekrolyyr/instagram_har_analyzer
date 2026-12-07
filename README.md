@@ -3,6 +3,7 @@
 Turns browser network captures (`.har`) of Instagram sessions into a browsable SQLite dataset
 of profiles, posts/reels, comments, likes, follows and related accounts. The spec is in
 [APPLICATION.md](APPLICATION.md) and the design in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+How every stage works, shown step by step on a small synthetic dataset, is in [docs/](docs/README.md).
 
 ## Setup
 
@@ -386,3 +387,14 @@ Comment rating runs locally; no text leaves the machine.
 ```bash
 .venv/Scripts/python -m pytest
 ```
+
+`tests/test_synthetic.py` runs every offline command on the synthetic dataset in `tests/synthetic/`
+(two small HAR captures with a known outcome for every stage) and checks the results. To run the same
+steps yourself and read their output:
+
+```bash
+.venv/Scripts/python tests/synthetic/walkthrough.py C:/temp/synthetic   # an empty folder; writes walkthrough.md
+```
+
+It starts `tests/synthetic/fake_llm.py`, a keyword stand-in for `llama-server`, so the LLM steps have
+known answers. The walkthrough is described in [docs/01-example.md](docs/01-example.md).

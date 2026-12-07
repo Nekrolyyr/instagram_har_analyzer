@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="270" viewBox="0 0 960 270" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="960" height="270" fill="#fff"/>
+  <text x="20" y="26" font-size="13.5" fill="#191919">post_whitelist.txt:  <tspan font-family="Consolas, monospace">gsf_main</tspan>,  <tspan font-family="Consolas, monospace">gsf_italy</tspan>   <tspan fill="#666">(the old name of gsf_italia – matched through username_history)</tspan></text>
+
+  <g stroke-width="2">
+    <rect x="20" y="42" width="220" height="150" rx="8" fill="#e8f5ea" stroke="#008a17"/>
+    <rect x="255" y="42" width="220" height="150" rx="8" fill="#e8f5ea" stroke="#008a17"/>
+    <rect x="490" y="42" width="220" height="150" rx="8" fill="#e8f5ea" stroke="#008a17"/>
+    <rect x="725" y="42" width="220" height="150" rx="8" fill="#fbeeec" stroke="#b5473a" stroke-dasharray="6 4"/>
+  </g>
+  <g font-size="14" font-weight="600" fill="#191919" font-family="Consolas, monospace">
+    <text x="34" y="68">GSFPOST0001</text><text x="269" y="68">GSFREEL0002</text>
+    <text x="504" y="68">NEWSCOLLAB3</text><text x="739" y="68">NEWSSOLO004</text>
+  </g>
+  <g font-size="12.5" fill="#191919">
+    <text x="34" y="92">owner gsf_main</text>
+    <text x="34" y="112" fill="#666">listed</text>
+    <text x="34" y="176" font-weight="600" fill="#006c10">✓ kept</text>
+
+    <text x="269" y="92">owner gsf_italia</text>
+    <text x="269" y="112" fill="#666">listed as gsf_italy</text>
+    <text x="269" y="128" fill="#666">(renamed between captures)</text>
+    <text x="269" y="176" font-weight="600" fill="#006c10">✓ kept</text>
+
+    <text x="504" y="92">owner daily_news</text>
+    <text x="504" y="112" fill="#666">co-author gsf_main is listed:</text>
+    <text x="504" y="128" fill="#666">one listed author is enough</text>
+    <text x="504" y="176" font-weight="600" fill="#006c10">✓ kept (8 likes)</text>
+
+    <text x="739" y="92">owner daily_news</text>
+    <text x="739" y="112" fill="#666">no listed author</text>
+    <text x="739" y="134">removed with it: 1 comment (🤡),</text>
+    <text x="739" y="150">1 like (anna, via top_likers)</text>
+    <text x="739" y="176" font-weight="600" fill="#b5473a">✗ dropped</text>
+  </g>
+  <rect x="20" y="210" width="925" height="46" rx="8" fill="#f3f3f3" stroke="#bbb"/>
+  <text x="34" y="232" font-size="13" fill="#191919">Never filtered: the 13 users and the 9 follow edges – the follow graph is context for every analysis.</text>
+  <text x="34" y="249" font-size="12" fill="#666">build_info records: whitelist_sha256, media_dropped = 1, comments_dropped = 1, likes_dropped = 1, media_authors_dropped = 1</text>
+</svg>

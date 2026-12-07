@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="960" height="300" fill="#fff"/>
+  <g font-size="15" font-weight="600" fill="#191919">
+    <text x="30" y="30">day1.har</text>
+    <text x="510" y="30">day2.har (day1.har already ingested)</text>
+  </g>
+  <!-- bars: 12 px per entry -->
+  <g fill="#eaf2fc" stroke="#257de0">
+    <rect x="30" y="50" width="276" height="34" rx="4"/>
+    <rect x="30" y="140" width="228" height="34" rx="4"/>
+    <rect x="30" y="230" width="216" height="34" rx="4"/>
+    <rect x="510" y="50" width="180" height="34" rx="4"/>
+    <rect x="510" y="140" width="180" height="34" rx="4"/>
+    <rect x="510" y="230" width="168" height="34" rx="4"/>
+  </g>
+  <g font-size="13.5" fill="#191919">
+    <text x="42" y="72"><tspan font-weight="600">23</tspan> HAR entries</text>
+    <text x="42" y="162"><tspan font-weight="600">19</tspan> candidates</text>
+    <text x="42" y="252"><tspan font-weight="600">18</tspan> frames</text>
+    <text x="522" y="72"><tspan font-weight="600">15</tspan> HAR entries</text>
+    <text x="522" y="162"><tspan font-weight="600">15</tspan> candidates</text>
+    <text x="522" y="252"><tspan font-weight="600">14</tspan> new frames</text>
+  </g>
+  <!-- what each step removes -->
+  <g stroke="#b5473a" stroke-width="1.5" fill="none">
+    <path d="M60,84 V140"/><path d="M60,174 V230"/><path d="M540,84 V140"/><path d="M540,174 V230"/>
+  </g>
+  <g font-size="12.5" fill="#b5473a">
+    <text x="74" y="100" font-weight="600">− 4  prefilter</text>
+    <text x="74" y="116" fill="#555">image without body (mime) · script (other host) · /ajax/bz (path)</text>
+    <text x="74" y="131" fill="#555">· the image body of GSFPOST0001 → media index (media_segments)</text>
+    <text x="74" y="196" font-weight="600">− 1  no usable body</text>
+    <text x="74" y="212" fill="#555">topsearch answered "Please wait a few minutes…" (not JSON)</text>
+    <text x="554" y="108" font-weight="600">− 0  prefilter</text>
+    <text x="554" y="188" font-weight="600">− 1  duplicate</text>
+    <text x="554" y="203" fill="#555">likers of GSFPOST0001: same users as on day 1,</text>
+    <text x="554" y="218" fill="#555">other signatures → one frame, a second sighting</text>
+  </g>
+  <line x1="470" y1="20" x2="470" y2="285" stroke="#ddd"/>
+</svg>

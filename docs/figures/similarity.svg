@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="960" height="470" fill="#fff"/>
+  <!-- community areas -->
+  <rect x="40" y="40" width="380" height="290" rx="22" fill="#fef1ea" stroke="#f47230" stroke-dasharray="5 4"/>
+  <rect x="520" y="40" width="380" height="290" rx="22" fill="#e6f8f4" stroke="#00b894" stroke-dasharray="5 4"/>
+  <g font-size="13.5" font-weight="600" fill="#191919">
+    <text x="56" y="64">#1 "Genoa Sailing Club" · 4 users + 1 leaf</text>
+    <text x="536" y="64">#2 "Palermo Choir" · 4 users</text>
+  </g>
+
+  <!-- harbour: anna(120,120) ben(320,120) cara(120,290) dan(320,290); width ~ cosine -->
+  <g stroke="#f47230" stroke-linecap="round" opacity="0.85">
+    <line x1="120" y1="120" x2="320" y2="120" stroke-width="5.1"/>
+    <line x1="120" y1="120" x2="120" y2="290" stroke-width="5.1"/>
+    <line x1="120" y1="120" x2="320" y2="290" stroke-width="5.7"/>
+    <line x1="320" y1="120" x2="120" y2="290" stroke-width="4.3"/>
+    <line x1="320" y1="120" x2="320" y2="290" stroke-width="4.9"/>
+    <line x1="120" y1="290" x2="320" y2="290" stroke-width="4.8"/>
+  </g>
+  <!-- piazza: elio(600,120) fede(800,120) gina(600,290) ugo(800,290) -->
+  <g stroke="#00b894" stroke-linecap="round" opacity="0.85">
+    <line x1="600" y1="120" x2="800" y2="120" stroke-width="5.8"/>
+    <line x1="600" y1="120" x2="600" y2="290" stroke-width="5.9"/>
+    <line x1="600" y1="120" x2="800" y2="290" stroke-width="5.9"/>
+    <line x1="800" y1="120" x2="600" y2="290" stroke-width="6"/>
+    <line x1="800" y1="120" x2="800" y2="290" stroke-width="6"/>
+    <line x1="600" y1="290" x2="800" y2="290" stroke-width="6"/>
+  </g>
+  <!-- zoe absorbed through ben -->
+  <line x1="390" y1="200" x2="332" y2="132" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="5 4"/>
+
+  <g stroke="#fff" stroke-width="3">
+    <circle cx="120" cy="120" r="15" fill="#f47230"/><circle cx="320" cy="120" r="15" fill="#f47230"/>
+    <circle cx="120" cy="290" r="15" fill="#f47230"/><circle cx="320" cy="290" r="15" fill="#f47230"/>
+    <circle cx="600" cy="120" r="15" fill="#00b894"/><circle cx="800" cy="120" r="15" fill="#00b894"/>
+    <circle cx="600" cy="290" r="15" fill="#00b894"/><circle cx="800" cy="290" r="15" fill="#00b894"/>
+    <circle cx="395" cy="206" r="10" fill="#8a8a8a"/>
+  </g>
+  <g paint-order="stroke" stroke="#fff" stroke-width="5" stroke-linejoin="round">
+    <g font-size="14" font-weight="600" fill="#191919">
+      <text x="92" y="105" text-anchor="end">anna</text><text x="345" y="105">ben</text>
+      <text x="92" y="312" text-anchor="end">cara</text><text x="345" y="312">dan</text>
+      <text x="572" y="105" text-anchor="end">elio</text><text x="825" y="105">fede</text>
+      <text x="572" y="312" text-anchor="end">gina</text><text x="825" y="312">ugo</text>
+      <text x="395" y="234" text-anchor="middle">zoe</text>
+    </g>
+    <g font-size="12.5" fill="#191919" text-anchor="middle">
+      <text x="220" y="112">0.853</text><text x="220" y="308">0.805</text>
+      <text x="104" y="209" text-anchor="end">0.842</text><text x="336" y="209" text-anchor="start">0.816</text>
+      <text x="178" y="166">0.956</text><text x="262" y="166">0.719</text>
+      <text x="700" y="112">0.969</text><text x="700" y="308">1.000</text>
+      <text x="584" y="209" text-anchor="end">0.978</text><text x="816" y="209" text-anchor="start">0.998</text>
+      <text x="658" y="166">0.978</text><text x="742" y="166">0.998</text>
+    </g>
+    <g font-size="11.5" fill="#666" text-anchor="middle">
+      <text x="395" y="249">1 feature: absorbed</text><text x="395" y="263">via ben</text>
+    </g>
+  </g>
+
+  <!-- not clustered, hubs -->
+  <rect x="40" y="350" width="440" height="106" rx="8" fill="#f3f3f3" stroke="#bbb"/>
+  <g font-size="12.5" fill="#191919">
+    <text x="54" y="372" font-weight="600">No partner at 0.5 or more (not in a community)</text>
+    <text x="54" y="392">gsf_main · gsf_italia – followed by their fans, but nobody</text>
+    <text x="54" y="408">else is followed by the same people</text>
+    <text x="54" y="428">troll – both hostile comments make the features negative:</text>
+    <text x="54" y="444">the cosine with the fans of the same posts is below 0</text>
+  </g>
+  <rect x="500" y="350" width="400" height="106" rx="8" fill="#fbeeec" stroke="#b5473a" stroke-dasharray="5 4"/>
+  <g font-size="12.5" fill="#191919">
+    <text x="514" y="372" font-weight="600">2 hub features removed before comparing</text>
+    <text x="514" y="392">"liked NEWSCOLLAB3", "engages with @daily_news":</text>
+    <text x="514" y="408">8 of the 12 users have them (more than max_df = 50 %)</text>
+    <text x="514" y="428">Kept, they would link every harbour fan to every</text>
+    <text x="514" y="444">piazza fan and merge the two groups.</text>
+  </g>
+</svg>

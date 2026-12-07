@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="420" fill="#fff"/>
+
+  <!-- bracket: ingest -->
+  <path d="M170,40 v-10 h580 v10" fill="none" stroke="#257de0" stroke-width="1.5"/>
+  <text x="460" y="22" text-anchor="middle" font-size="13" fill="#1b64be" font-weight="600">har-analyzer ingest  =  frames + filter + restructure</text>
+
+  <!-- stores row 1 -->
+  <g font-size="13" fill="#191919" text-anchor="middle">
+    <rect x="20" y="60" width="150" height="62" rx="8" fill="#f3f3f3" stroke="#999"/>
+    <text x="95" y="86" font-weight="600">HAR captures</text>
+    <text x="95" y="106" font-size="12" fill="#666">source/*.har</text>
+
+    <rect x="260" y="60" width="160" height="62" rx="8" fill="#eaf2fc" stroke="#257de0"/>
+    <text x="340" y="86" font-weight="600">01_frames.sqlite</text>
+    <text x="340" y="106" font-size="12" fill="#666">API responses, deduplicated</text>
+
+    <rect x="510" y="60" width="160" height="62" rx="8" fill="#eaf2fc" stroke="#257de0"/>
+    <text x="590" y="86" font-weight="600">02_filtered.sqlite</text>
+    <text x="590" y="106" font-size="12" fill="#666">the useful responses</text>
+
+    <rect x="760" y="60" width="200" height="62" rx="8" fill="#eaf2fc" stroke="#257de0"/>
+    <text x="860" y="86" font-weight="600">03_dataset.sqlite</text>
+    <text x="860" y="106" font-size="12" fill="#666">users, posts, comments, edges</text>
+  </g>
+
+  <!-- stage arrows row 1 -->
+  <g stroke="#555" stroke-width="1.6" marker-end="url(#a)">
+    <line x1="170" y1="91" x2="256" y2="91"/>
+    <line x1="420" y1="91" x2="506" y2="91"/>
+    <line x1="670" y1="91" x2="756" y2="91"/>
+  </g>
+  <g font-size="12.5" fill="#191919" text-anchor="middle" font-family="Consolas, monospace">
+    <text x="214" y="84">frames</text>
+    <text x="464" y="84">filter</text>
+    <text x="714" y="84">restructure</text>
+  </g>
+  <g font-size="11.5" fill="#666" text-anchor="middle">
+    <text x="214" y="140">decode, hash,</text><text x="214" y="154">drop duplicates</text>
+    <text x="464" y="140">ordered keep /</text><text x="464" y="154">drop rules</text>
+  </g>
+
+  <!-- side input: whitelist -->
+  <rect x="640" y="150" width="150" height="40" rx="6" fill="#fff" stroke="#999" stroke-dasharray="4 3"/>
+  <text x="715" y="175" font-size="12.5" text-anchor="middle" fill="#191919">post_whitelist.txt</text>
+  <line x1="715" y1="150" x2="715" y2="97" stroke="#999" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a)"/>
+
+  <!-- analysis -->
+  <rect x="760" y="230" width="200" height="62" rx="8" fill="#eaf2fc" stroke="#257de0"/>
+  <text x="860" y="256" font-size="13" font-weight="600" text-anchor="middle" fill="#191919">04_analysis.sqlite</text>
+  <text x="860" y="276" font-size="12" text-anchor="middle" fill="#666">ratings, communities, activation</text>
+  <line x1="880" y1="122" x2="880" y2="226" stroke="#555" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="890" y="180" font-size="12.5" font-family="Consolas, monospace" fill="#191919">analyze …</text>
+
+  <rect x="560" y="241" width="160" height="40" rx="6" fill="#fff" stroke="#999" stroke-dasharray="4 3"/>
+  <text x="640" y="258" font-size="12" text-anchor="middle" fill="#191919">analysis.toml +</text>
+  <text x="640" y="273" font-size="12" text-anchor="middle" fill="#191919">local LLM server</text>
+  <line x1="720" y1="261" x2="756" y2="261" stroke="#999" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a)"/>
+
+  <!-- consumers bus -->
+  <line x1="745" y1="330" x2="860" y2="330" stroke="#555" stroke-width="1.6"/>
+  <line x1="860" y1="292" x2="860" y2="330" stroke="#555" stroke-width="1.6"/>
+  <path d="M840,122 V200 H745 V330" fill="none" stroke="#555" stroke-width="1.6"/>
+  <line x1="745" y1="330" x2="130" y2="330" stroke="#555" stroke-width="1.6"/>
+  <g stroke="#555" stroke-width="1.6" marker-end="url(#a)">
+    <line x1="130" y1="330" x2="130" y2="352"/>
+    <line x1="380" y1="330" x2="380" y2="352"/>
+    <line x1="630" y1="330" x2="630" y2="352"/>
+  </g>
+  <g font-size="12.5" text-anchor="middle" fill="#191919">
+    <rect x="20" y="356" width="220" height="50" rx="8" fill="#f3f3f3" stroke="#999"/>
+    <text x="130" y="377" font-family="Consolas, monospace">export --format csv</text>
+    <text x="130" y="396" font-size="12" fill="#666">also parquet, graphml</text>
+    <rect x="270" y="356" width="220" height="50" rx="8" fill="#f3f3f3" stroke="#999"/>
+    <text x="380" y="377" font-family="Consolas, monospace">media --from-har</text>
+    <text x="380" y="396" font-size="12" fill="#666">images / videos in data/media/</text>
+    <rect x="520" y="356" width="220" height="50" rx="8" fill="#f3f3f3" stroke="#999"/>
+    <text x="630" y="377" font-family="Consolas, monospace">export --format viewer</text>
+    <text x="630" y="396" font-size="12" fill="#666">network.netview for netview</text>
+  </g>
+  <text x="430" y="322" font-size="11.5" fill="#666" text-anchor="middle">read 03_dataset (the viewer bundle also 04_analysis)</text>
+</svg>
